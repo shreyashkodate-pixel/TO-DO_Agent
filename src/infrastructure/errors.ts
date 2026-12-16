@@ -42,6 +42,9 @@ const SENSITIVE_DETAIL_KEY_PATTERNS = [
   "cookie",
   "connectionstring",
   "databaseurl",
+  "databasedirecturl",
+  "databaseurltest",
+  "databasedirecturltest",
   "credential",
   "privatekey",
   "passphrase",
@@ -54,6 +57,9 @@ function isSensitiveDetailKey(rawKey: string): boolean {
   if (
     normalized === "connectionstring" ||
     normalized === "databaseurl" ||
+    normalized === "databasedirecturl" ||
+    normalized === "databaseurltest" ||
+    normalized === "databasedirecturltest" ||
     normalized === "apikey" ||
     normalized === "privatekey"
   ) {
@@ -74,7 +80,11 @@ function sanitizeDetailValue(value: unknown, seen = new WeakSet<object>(), depth
     return value;
   }
 
-  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+  if (typeof value === "string") {
+    return value.replace(/\bpostgres(?:ql)?:\/\/[^\s"'`]+/gi, "postgresql://[REDACTED]");
+  }
+
+  if (typeof value === "number" || typeof value === "boolean") {
     return value;
   }
 

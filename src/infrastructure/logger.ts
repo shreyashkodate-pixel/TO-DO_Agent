@@ -31,6 +31,9 @@ const SENSITIVE_TOKENS = new Set([
   "privatekey",
   "connectionstring",
   "databaseurl",
+  "databasedirecturl",
+  "databaseurltest",
+  "databasedirecturltest",
 ]);
 
 const MAX_REDACTION_DEPTH = 8;
@@ -53,7 +56,9 @@ function isSensitiveKey(rawKey: string): boolean {
 }
 
 function redactString(value: string): string {
-  const masked = value.replace(/\bBearer\s+[A-Za-z0-9\-._~+/]+=*/gi, `Bearer ${REDACTED_VALUE}`);
+  const masked = value
+    .replace(/\bBearer\s+[A-Za-z0-9\-._~+/]+=*/gi, `Bearer ${REDACTED_VALUE}`)
+    .replace(/\bpostgres(?:ql)?:\/\/[^\s"'`]+/gi, `postgresql://${REDACTED_VALUE}`);
   if (masked.length > MAX_STRING_LENGTH) {
     return `${masked.slice(0, MAX_STRING_LENGTH)}...[Truncated]`;
   }

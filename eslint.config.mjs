@@ -3,17 +3,13 @@ import nextTypescript from "eslint-config-next/typescript";
 import prettierConfig from "eslint-config-prettier";
 import boundaries from "eslint-plugin-boundaries";
 
-const FORBIDDEN_DB_PACKAGES = [
-  "drizzle-orm",
-  "drizzle-orm/*",
-  "drizzle-kit",
-  "drizzle-kit/*",
-  "@supabase/*",
-  "pg",
-  "pg/*",
-];
+const FORBIDDEN_ADMIN_DB_PACKAGES = ["drizzle-kit", "drizzle-kit/*", "@supabase/*"];
 
-const ALL_LAYER_TYPES = [
+const FORBIDDEN_RUNTIME_DB_PACKAGES = ["drizzle-orm", "drizzle-orm/*", "pg", "pg/*"];
+
+const FORBIDDEN_DB_PACKAGES = [...FORBIDDEN_RUNTIME_DB_PACKAGES, ...FORBIDDEN_ADMIN_DB_PACKAGES];
+
+const ALL_NON_DRIZZLE_LAYERS = [
   "domain",
   "validation",
   "lib",
@@ -28,6 +24,8 @@ const ALL_LAYER_TYPES = [
   "components",
 ];
 
+const ALL_LAYER_TYPES = [...ALL_NON_DRIZZLE_LAYERS, "repositories-drizzle"];
+
 function layerImportPatterns(layerPath) {
   return [
     `@/${layerPath}`,
@@ -41,12 +39,16 @@ function layerImportPatterns(layerPath) {
   ];
 }
 
-function buildRestrictedImports({ forbidNext = true, forbidLayers = [] }) {
+function buildRestrictedImports({
+  forbidNext = true,
+  forbidLayers = [],
+  forbiddenDbPackages = FORBIDDEN_DB_PACKAGES,
+}) {
   const patterns = [
     {
-      group: FORBIDDEN_DB_PACKAGES,
+      group: forbiddenDbPackages,
       message:
-        "Database packages (drizzle-orm, drizzle-kit, @supabase/*, pg) are strictly forbidden in Phase 1.",
+        "Database packages (drizzle-orm, pg) are allowed only in src/repositories/drizzle/**; drizzle-kit and @supabase/* are forbidden in src/**.",
     },
   ];
 
@@ -93,7 +95,16 @@ const eslintConfig = [
         { type: "agent-tools", pattern: "src/agent/tools/**", partialMatch: false },
         { type: "agent-models", pattern: "src/agent/models/**", partialMatch: false },
         { type: "services", pattern: "src/services/**", partialMatch: false },
-        { type: "repositories", pattern: "src/repositories/**", partialMatch: false },
+        {
+          type: "repositories-drizzle",
+          pattern: "src/repositories/drizzle/**",
+          partialMatch: false,
+        },
+        {
+          type: "repositories",
+          pattern: "src/repositories/**",
+          partialMatch: false,
+        },
         { type: "validation", pattern: "src/validation/**", partialMatch: false },
         { type: "domain", pattern: "src/domain/**", partialMatch: false },
         { type: "infrastructure", pattern: "src/infrastructure/**", partialMatch: false },
@@ -115,6 +126,7 @@ const eslintConfig = [
                   type: [
                     "infrastructure",
                     "repositories",
+                    "repositories-drizzle",
                     "services",
                     "agent-tools",
                     "agent-agents",
@@ -135,12 +147,24 @@ const eslintConfig = [
               disallow: {
                 to: {
                   module: {
-                    source: FORBIDDEN_DB_PACKAGES,
+                    source: FORBIDDEN_ADMIN_DB_PACKAGES,
                   },
                 },
               },
               message:
-                "Phase 1 layers and Phase 3 components must not import database packages (drizzle-orm, drizzle-kit, @supabase/*, pg).",
+                "drizzle-kit and @supabase/* packages are strictly forbidden across all src/** layers.",
+            },
+            {
+              from: { element: { type: ALL_NON_DRIZZLE_LAYERS } },
+              disallow: {
+                to: {
+                  module: {
+                    source: FORBIDDEN_RUNTIME_DB_PACKAGES,
+                  },
+                },
+              },
+              message:
+                "Database runtime packages (drizzle-orm, pg) are strictly confined to src/repositories/drizzle/**.",
             },
             {
               from: {
@@ -151,6 +175,7 @@ const eslintConfig = [
                     "lib",
                     "infrastructure",
                     "repositories",
+                    "repositories-drizzle",
                     "services",
                     "agent-tools",
                     "agent-agents",
@@ -193,6 +218,22 @@ const eslintConfig = [
               },
             },
             {
+              from: { element: { type: "repositories-drizzle" } },
+              allow: {
+                to: {
+                  element: {
+                    type: [
+                      "repositories-drizzle",
+                      "repositories",
+                      "domain",
+                      "infrastructure",
+                      "lib",
+                    ],
+                  },
+                },
+              },
+            },
+            {
               from: { element: { type: "services" } },
               allow: {
                 to: {
@@ -202,6 +243,7 @@ const eslintConfig = [
                       "domain",
                       "validation",
                       "repositories",
+                      "repositories-drizzle",
                       "infrastructure",
                       "lib",
                     ],
@@ -356,11 +398,28 @@ const eslintConfig = [
     },
   },
   {
-    files: ["src/repositories/**/*.{ts,tsx}"],
+    files: ["src/repositories/*.ts", "src/repositories/in-memory/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": buildRestrictedImports({
+        forbidNext: true,
+        forbidLayers: [
+          "repositories/drizzle",
+          "validation",
+          "services",
+          "agent",
+          "app/api",
+          "components",
+        ],
+      }),
+    },
+  },
+  {
+    files: ["src/repositories/drizzle/**/*.{ts,tsx}"],
     rules: {
       "no-restricted-imports": buildRestrictedImports({
         forbidNext: true,
         forbidLayers: ["validation", "services", "agent", "app/api", "components"],
+        forbiddenDbPackages: FORBIDDEN_ADMIN_DB_PACKAGES,
       }),
     },
   },
@@ -430,7 +489,14 @@ const eslintConfig = [
     rules: {
       "no-restricted-imports": buildRestrictedImports({
         forbidNext: false,
-        forbidLayers: ["repositories", "agent/agents", "agent/tools", "agent/models", "components"],
+        forbidLayers: [
+          "repositories",
+          "repositories/drizzle",
+          "agent/agents",
+          "agent/tools",
+          "agent/models",
+          "components",
+        ],
       }),
     },
   },

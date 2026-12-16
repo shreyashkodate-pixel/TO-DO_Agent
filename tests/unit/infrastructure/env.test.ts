@@ -3,8 +3,14 @@ import {
   DEFAULT_AGENT_MAX_STEPS,
   DEFAULT_CONFIRMATION_EXPIRY_MINUTES,
   DEFAULT_CONVERSATION_MAX_MESSAGES,
+  DEFAULT_DB_CONNECT_TIMEOUT_MS,
+  DEFAULT_DB_POOL_MAX,
+  DEFAULT_DB_STATEMENT_TIMEOUT_MS,
   EnvValidationError,
   parseEnv,
+  resolveMigrationDatabaseUrl,
+  resolveRuntimeDatabaseConfig,
+  resolveTestDatabaseConfig,
 } from "@/infrastructure/env";
 
 describe("parseEnv", () => {
@@ -26,6 +32,11 @@ describe("parseEnv", () => {
     expect(env.enableSyntheticIdentity).toBe(false);
     expect(env.syntheticIdentityEnabled).toBe(false);
     expect(env.logLevel).toBe("info");
+    expect(env.storageMode).toBe("memory");
+    expect(env.dbPoolMax).toBe(DEFAULT_DB_POOL_MAX);
+    expect(env.dbConnectTimeoutMs).toBe(DEFAULT_DB_CONNECT_TIMEOUT_MS);
+    expect(env.dbStatementTimeoutMs).toBe(DEFAULT_DB_STATEMENT_TIMEOUT_MS);
+    expect(env.databaseUrl).toBeUndefined();
   });
 
   it("accepts configured bounded operational limits", () => {
@@ -198,5 +209,184 @@ describe("parseEnv", () => {
         CONFIRMATION_EXPIRY_MINUTES: "not-a-number",
       }),
     ).toThrowError(EnvValidationError);
+  });
+
+  it("validates STORAGE_MODE=postgres, pool/timeout bounds, and enforces runtime vs migration vs test credential isolation without secret leakage", () => {
+    const runtimeUrl =
+      "postgresql://app_runtime:secret_runtime_pw@db.example.supabase.co:6543/postgres";
+    const directUrl =
+      "postgresql://app_migrator:secret_direct_pw@db.example.supabase.co:5432/postgres";
+    const testRuntimeUrl =
+      "postgresql://app_runtime:secret_test_pw@test.example.supabase.co:6543/postgres";
+    const testDirectUrl =
+      "postgresql://app_migrator:secret_test_direct_pw@test.example.supabase.co:5432/postgres";
+
+    const pgEnv = parseEnv({
+      NODE_ENV: "test",
+      STORAGE_MODE: "postgres",
+      DATABASE_URL: runtimeUrl,
+      DATABASE_DIRECT_URL: directUrl,
+      DATABASE_URL_TEST: testRuntimeUrl,
+      DATABASE_DIRECT_URL_TEST: testDirectUrl,
+      DB_POOL_MAX: "15",
+      DB_CONNECT_TIMEOUT_MS: "3000",
+      DB_STATEMENT_TIMEOUT_MS: "8000",
+    });
+
+    expect(pgEnv.storageMode).toBe("postgres");
+    expect(resolveRuntimeDatabaseConfig(pgEnv)).toEqual({
+      connectionString: runtimeUrl,
+      maxPoolSize: 15,
+      connectTimeoutMs: 3000,
+      statementTimeoutMs: 8000,
+    });
+    expect(
+      resolveMigrationDatabaseUrl(
+        { DATABASE_URL: runtimeUrl, DATABASE_DIRECT_URL: directUrl },
+        "default",
+      ),
+    ).toBe(directUrl);
+    expect(
+      resolveMigrationDatabaseUrl(
+        { DATABASE_URL_TEST: testRuntimeUrl, DATABASE_DIRECT_URL_TEST: testDirectUrl },
+        "test",
+      ),
+    ).toBe(testDirectUrl);
+    expect(
+      resolveTestDatabaseConfig({
+        NODE_ENV: "test",
+        DATABASE_URL: runtimeUrl,
+        DATABASE_DIRECT_URL: directUrl,
+        DATABASE_URL_TEST: testRuntimeUrl,
+        DATABASE_DIRECT_URL_TEST: testDirectUrl,
+      }).connectionString,
+    ).toBe(testRuntimeUrl);
+
+    // Missing DATABASE_URL in postgres mode fails closed
+    expect(() => parseEnv({ NODE_ENV: "development", STORAGE_MODE: "postgres" })).toThrowError(
+      EnvValidationError,
+    );
+
+    // Invalid STORAGE_MODE & empty/unparseable URLs fail closed
+    expect(() => parseEnv({ NODE_ENV: "development", STORAGE_MODE: "sqlite" })).toThrowError(
+      EnvValidationError,
+    );
+    expect(() => parseEnv({ NODE_ENV: "development", DATABASE_URL: "   " })).toThrowError(
+      EnvValidationError,
+    );
+    expect(() => parseEnv({ NODE_ENV: "development", DATABASE_URL: "not a url" })).toThrowError(
+      EnvValidationError,
+    );
+
+    // resolveRuntimeDatabaseConfig rejects memory mode or tampered migration-credential reuse
+    const memEnv = parseEnv({ NODE_ENV: "test", STORAGE_MODE: "memory" });
+    expect(() => resolveRuntimeDatabaseConfig(memEnv)).toThrowError(EnvValidationError);
+    expect(() => resolveRuntimeDatabaseConfig({ ...pgEnv, databaseUrl: undefined })).toThrowError(
+      EnvValidationError,
+    );
+    expect(() => resolveRuntimeDatabaseConfig({ ...pgEnv, databaseUrl: directUrl })).toThrowError(
+      EnvValidationError,
+    );
+
+    // Missing migration URL fails closed
+    expect(() => resolveMigrationDatabaseUrl({}, "default")).toThrowError(EnvValidationError);
+
+    // Isolated test DB rejects missing URL, shared test/migration URLs, and shared dev/test URLs
+    expect(() => resolveTestDatabaseConfig({ NODE_ENV: "test" })).toThrowError(EnvValidationError);
+    expect(() =>
+      parseEnv({
+        NODE_ENV: "test",
+        DATABASE_URL: runtimeUrl,
+        DATABASE_URL_TEST: runtimeUrl,
+      }),
+    ).toThrowError(EnvValidationError);
+    expect(() =>
+      parseEnv({
+        NODE_ENV: "test",
+        DATABASE_URL_TEST: testRuntimeUrl,
+        DATABASE_DIRECT_URL_TEST: testRuntimeUrl,
+      }),
+    ).toThrowError(EnvValidationError);
+    expect(() =>
+      resolveTestDatabaseConfig({
+        NODE_ENV: "test",
+        DATABASE_URL: runtimeUrl,
+        DATABASE_DIRECT_URL: directUrl,
+        DATABASE_URL_TEST: directUrl,
+      }),
+    ).toThrowError(EnvValidationError);
+
+    // Malformed URL never leaks raw secret value in error message
+    const secretUrl = "http://user:super_secret_pw@invalid.host/db";
+    let caught: unknown;
+    try {
+      parseEnv({ NODE_ENV: "development", STORAGE_MODE: "postgres", DATABASE_URL: secretUrl });
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(EnvValidationError);
+    expect((caught as Error).message).not.toContain("super_secret_pw");
+
+    // Shared runtime & migration credentials fail closed
+    expect(() =>
+      parseEnv({
+        NODE_ENV: "development",
+        STORAGE_MODE: "postgres",
+        DATABASE_URL: runtimeUrl,
+        DATABASE_DIRECT_URL: runtimeUrl,
+      }),
+    ).toThrowError(EnvValidationError);
+
+    expect(() =>
+      resolveMigrationDatabaseUrl(
+        { DATABASE_URL: runtimeUrl, DATABASE_DIRECT_URL: runtimeUrl },
+        "default",
+      ),
+    ).toThrowError(EnvValidationError);
+
+    // Test DB prohibited in production/staging/development
+    expect(() =>
+      resolveTestDatabaseConfig({
+        NODE_ENV: "production",
+        DATABASE_URL_TEST: testRuntimeUrl,
+      }),
+    ).toThrowError(EnvValidationError);
+
+    expect(() =>
+      resolveTestDatabaseConfig({
+        NODE_ENV: "development",
+        DATABASE_URL_TEST: testRuntimeUrl,
+      }),
+    ).toThrowError(EnvValidationError);
+
+    // Invalid DB pool/timeout bounds
+    expect(() => parseEnv({ NODE_ENV: "test", DB_POOL_MAX: "101" })).toThrowError(
+      EnvValidationError,
+    );
+    expect(() => parseEnv({ NODE_ENV: "test", DB_CONNECT_TIMEOUT_MS: "50" })).toThrowError(
+      EnvValidationError,
+    );
+    expect(() => parseEnv({ NODE_ENV: "test", DB_STATEMENT_TIMEOUT_MS: "99" })).toThrowError(
+      EnvValidationError,
+    );
+    expect(() => parseEnv({ NODE_ENV: "test", DB_SSL_CA_CERT_PATH: "   " })).toThrowError(
+      EnvValidationError,
+    );
+
+    const sslEnv = parseEnv({
+      NODE_ENV: "test",
+      STORAGE_MODE: "postgres",
+      DATABASE_URL: runtimeUrl,
+      DATABASE_URL_TEST: testRuntimeUrl,
+      DB_SSL_CA_CERT_PATH: "./certs/prod-ca-2021.crt",
+    });
+    expect(resolveRuntimeDatabaseConfig(sslEnv).sslCaCertPath).toBe("./certs/prod-ca-2021.crt");
+    expect(
+      resolveTestDatabaseConfig({
+        NODE_ENV: "test",
+        DATABASE_URL_TEST: testRuntimeUrl,
+        DB_SSL_CA_CERT_PATH: "./certs/prod-ca-2021.crt",
+      }).sslCaCertPath,
+    ).toBe("./certs/prod-ca-2021.crt");
   });
 });

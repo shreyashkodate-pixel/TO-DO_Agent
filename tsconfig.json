@@ -28,6 +28,7 @@
     "next-env.d.ts",
     "next.config.ts",
     "vitest.config.ts",
+    "drizzle.config.ts",
     "src/**/*.ts",
     "tests/**/*.ts",
     ".next/types/**/*.ts",

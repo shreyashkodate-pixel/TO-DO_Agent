@@ -12,9 +12,17 @@ export const KNOWN_ENVIRONMENTS = [
 export type KnownEnvironment = (typeof KNOWN_ENVIRONMENTS)[number];
 export type SyntheticAllowedEnvironment = "development" | "test";
 
+export const STORAGE_MODES = ["memory", "postgres"] as const;
+export type StorageMode = (typeof STORAGE_MODES)[number];
+export const DEFAULT_STORAGE_MODE: StorageMode = "memory";
+
 export const DEFAULT_AGENT_MAX_STEPS = 8;
 export const DEFAULT_CONVERSATION_MAX_MESSAGES = 30;
 export const DEFAULT_CONFIRMATION_EXPIRY_MINUTES = 10;
+
+export const DEFAULT_DB_POOL_MAX = 10;
+export const DEFAULT_DB_CONNECT_TIMEOUT_MS = 5000;
+export const DEFAULT_DB_STATEMENT_TIMEOUT_MS = 10000;
 
 export class EnvValidationError extends Error {
   constructor(message: string) {
@@ -28,6 +36,15 @@ export interface AppEnv {
   appEnv: KnownEnvironment;
   effectiveEnv: KnownEnvironment;
   aiMode: "mock";
+  storageMode: StorageMode;
+  databaseUrl: string | undefined;
+  databaseDirectUrl: string | undefined;
+  databaseUrlTest: string | undefined;
+  databaseDirectUrlTest: string | undefined;
+  dbSslCaCertPath: string | undefined;
+  dbPoolMax: number;
+  dbConnectTimeoutMs: number;
+  dbStatementTimeoutMs: number;
   agentMaxSteps: number;
   conversationMaxMessages: number;
   confirmationExpiryMinutes: number;
@@ -37,7 +54,15 @@ export interface AppEnv {
   logLevel: LogLevel;
 }
 
-const positiveBoundedInt = (name: string, defaultValue: number, maxValue: number) =>
+export interface RuntimeDatabaseConfig {
+  readonly connectionString: string;
+  readonly maxPoolSize: number;
+  readonly connectTimeoutMs: number;
+  readonly statementTimeoutMs: number;
+  readonly sslCaCertPath?: string;
+}
+
+const positiveBoundedInt = (name: string, defaultValue: number, maxValue: number, minValue = 1) =>
   z.preprocess(
     (raw) => {
       if (raw === undefined || raw === "") {
@@ -55,9 +80,44 @@ const positiveBoundedInt = (name: string, defaultValue: number, maxValue: number
     z
       .number()
       .int(`${name} must be an integer.`)
-      .min(1, `${name} must be at least 1.`)
+      .min(minValue, `${name} must be at least ${minValue}.`)
       .max(maxValue, `${name} must be at most ${maxValue}.`),
   );
+
+function parseOptionalPostgresUrl(
+  rawValue: string | undefined,
+  varName: string,
+): string | undefined {
+  if (rawValue === undefined) {
+    return undefined;
+  }
+
+  const trimmed = rawValue.trim();
+  if (trimmed.length === 0) {
+    throw new EnvValidationError(`${varName} must not be empty when configured.`);
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new EnvValidationError(
+      `${varName} must be a valid postgresql:// or postgres:// connection URL.`,
+    );
+  }
+
+  if (
+    (parsed.protocol !== "postgresql:" && parsed.protocol !== "postgres:") ||
+    parsed.hostname.trim().length === 0 ||
+    parsed.pathname.length <= 1
+  ) {
+    throw new EnvValidationError(
+      `${varName} must be a valid postgresql:// or postgres:// connection URL with host and database name.`,
+    );
+  }
+
+  return trimmed;
+}
 
 function parseKnownEnvironment(rawValue: string | undefined, varName: string): KnownEnvironment {
   if (rawValue === undefined) {
@@ -193,6 +253,69 @@ export function parseEnv(rawEnv: Record<string, string | undefined>): AppEnv {
     );
   }
 
+  const rawStorageMode =
+    rawEnv.STORAGE_MODE === undefined
+      ? DEFAULT_STORAGE_MODE
+      : rawEnv.STORAGE_MODE.trim().toLowerCase();
+  if (!(STORAGE_MODES as readonly string[]).includes(rawStorageMode)) {
+    throw new EnvValidationError("STORAGE_MODE must be either 'memory' or 'postgres'.");
+  }
+  const storageMode = rawStorageMode as StorageMode;
+
+  const databaseUrl = parseOptionalPostgresUrl(rawEnv.DATABASE_URL, "DATABASE_URL");
+  const databaseDirectUrl = parseOptionalPostgresUrl(
+    rawEnv.DATABASE_DIRECT_URL,
+    "DATABASE_DIRECT_URL",
+  );
+  const databaseUrlTest = parseOptionalPostgresUrl(rawEnv.DATABASE_URL_TEST, "DATABASE_URL_TEST");
+  const databaseDirectUrlTest = parseOptionalPostgresUrl(
+    rawEnv.DATABASE_DIRECT_URL_TEST,
+    "DATABASE_DIRECT_URL_TEST",
+  );
+  const rawSslCaCertPath = rawEnv.DB_SSL_CA_CERT_PATH;
+  let dbSslCaCertPath: string | undefined;
+  if (rawSslCaCertPath !== undefined) {
+    const trimmed = rawSslCaCertPath.trim();
+    if (trimmed.length === 0) {
+      throw new EnvValidationError("DB_SSL_CA_CERT_PATH must not be empty when configured.");
+    }
+    dbSslCaCertPath = trimmed;
+  }
+
+  if (storageMode === "postgres" && databaseUrl === undefined) {
+    throw new EnvValidationError("DATABASE_URL is required when STORAGE_MODE is 'postgres'.");
+  }
+
+  if (
+    databaseUrl !== undefined &&
+    databaseDirectUrl !== undefined &&
+    databaseUrl === databaseDirectUrl
+  ) {
+    throw new EnvValidationError(
+      "DATABASE_URL and DATABASE_DIRECT_URL must use distinct runtime and migration credentials.",
+    );
+  }
+
+  if (
+    databaseUrlTest !== undefined &&
+    databaseDirectUrlTest !== undefined &&
+    databaseUrlTest === databaseDirectUrlTest
+  ) {
+    throw new EnvValidationError(
+      "DATABASE_URL_TEST and DATABASE_DIRECT_URL_TEST must use distinct runtime and migration credentials.",
+    );
+  }
+
+  if (
+    databaseUrl !== undefined &&
+    databaseUrlTest !== undefined &&
+    databaseUrl === databaseUrlTest
+  ) {
+    throw new EnvValidationError(
+      "DATABASE_URL and DATABASE_URL_TEST must reference isolated databases.",
+    );
+  }
+
   const rawLogLevel =
     rawEnv.LOG_LEVEL === undefined ? "info" : rawEnv.LOG_LEVEL.trim().toLowerCase();
   if (!["debug", "info", "warn", "error"].includes(rawLogLevel)) {
@@ -211,12 +334,28 @@ export function parseEnv(rawEnv: Record<string, string | undefined>): AppEnv {
       DEFAULT_CONFIRMATION_EXPIRY_MINUTES,
       1440,
     ),
+    dbPoolMax: positiveBoundedInt("DB_POOL_MAX", DEFAULT_DB_POOL_MAX, 100),
+    dbConnectTimeoutMs: positiveBoundedInt(
+      "DB_CONNECT_TIMEOUT_MS",
+      DEFAULT_DB_CONNECT_TIMEOUT_MS,
+      60_000,
+      100,
+    ),
+    dbStatementTimeoutMs: positiveBoundedInt(
+      "DB_STATEMENT_TIMEOUT_MS",
+      DEFAULT_DB_STATEMENT_TIMEOUT_MS,
+      120_000,
+      100,
+    ),
   });
 
   const parsedLimits = limitsSchema.safeParse({
     agentMaxSteps: rawEnv.AGENT_MAX_STEPS,
     conversationMaxMessages: rawEnv.CONVERSATION_MAX_MESSAGES,
     confirmationExpiryMinutes: rawEnv.CONFIRMATION_EXPIRY_MINUTES,
+    dbPoolMax: rawEnv.DB_POOL_MAX,
+    dbConnectTimeoutMs: rawEnv.DB_CONNECT_TIMEOUT_MS,
+    dbStatementTimeoutMs: rawEnv.DB_STATEMENT_TIMEOUT_MS,
   });
 
   if (!parsedLimits.success) {
@@ -229,6 +368,15 @@ export function parseEnv(rawEnv: Record<string, string | undefined>): AppEnv {
     appEnv,
     effectiveEnv,
     aiMode: "mock",
+    storageMode,
+    databaseUrl,
+    databaseDirectUrl,
+    databaseUrlTest,
+    databaseDirectUrlTest,
+    dbSslCaCertPath,
+    dbPoolMax: parsedLimits.data.dbPoolMax,
+    dbConnectTimeoutMs: parsedLimits.data.dbConnectTimeoutMs,
+    dbStatementTimeoutMs: parsedLimits.data.dbStatementTimeoutMs,
     agentMaxSteps: parsedLimits.data.agentMaxSteps,
     conversationMaxMessages: parsedLimits.data.conversationMaxMessages,
     confirmationExpiryMinutes: parsedLimits.data.confirmationExpiryMinutes,
@@ -236,6 +384,87 @@ export function parseEnv(rawEnv: Record<string, string | undefined>): AppEnv {
     enableSyntheticIdentity: syntheticConfig.enableSyntheticIdentity,
     syntheticIdentityEnabled: syntheticConfig.syntheticIdentityEnabled,
     logLevel: rawLogLevel as LogLevel,
+  };
+}
+
+/**
+ * Resolves the pooled runtime PostgreSQL configuration strictly from DATABASE_URL (never migration URLs).
+ */
+export function resolveRuntimeDatabaseConfig(env: AppEnv): RuntimeDatabaseConfig {
+  if (env.storageMode !== "postgres") {
+    throw new EnvValidationError(
+      "Runtime database configuration requires STORAGE_MODE='postgres'.",
+    );
+  }
+  if (env.databaseUrl === undefined) {
+    throw new EnvValidationError("DATABASE_URL is missing for STORAGE_MODE='postgres'.");
+  }
+  if (env.databaseDirectUrl !== undefined && env.databaseUrl === env.databaseDirectUrl) {
+    throw new EnvValidationError(
+      "Runtime database configuration must not use migration credentials.",
+    );
+  }
+  return {
+    connectionString: env.databaseUrl,
+    maxPoolSize: env.dbPoolMax,
+    connectTimeoutMs: env.dbConnectTimeoutMs,
+    statementTimeoutMs: env.dbStatementTimeoutMs,
+    ...(env.dbSslCaCertPath !== undefined ? { sslCaCertPath: env.dbSslCaCertPath } : {}),
+  };
+}
+
+/**
+ * Resolves the direct migration database URL strictly from DATABASE_DIRECT_URL or DATABASE_DIRECT_URL_TEST.
+ */
+export function resolveMigrationDatabaseUrl(
+  rawEnv: Record<string, string | undefined>,
+  target: "default" | "test" = "default",
+): string {
+  const varName = target === "test" ? "DATABASE_DIRECT_URL_TEST" : "DATABASE_DIRECT_URL";
+  const runtimeVarName = target === "test" ? "DATABASE_URL_TEST" : "DATABASE_URL";
+  const directUrl = parseOptionalPostgresUrl(rawEnv[varName], varName);
+  if (directUrl === undefined) {
+    throw new EnvValidationError(`${varName} is required for Drizzle Kit migrations.`);
+  }
+  const runtimeUrl = parseOptionalPostgresUrl(rawEnv[runtimeVarName], runtimeVarName);
+  if (runtimeUrl !== undefined && runtimeUrl === directUrl) {
+    throw new EnvValidationError(
+      `Migration tooling must not share runtime credentials (${varName} matches ${runtimeVarName}).`,
+    );
+  }
+  return directUrl;
+}
+
+/**
+ * Resolves isolated automated test PostgreSQL configuration while failing closed against non-test environments.
+ */
+export function resolveTestDatabaseConfig(
+  rawEnv: Record<string, string | undefined>,
+): RuntimeDatabaseConfig {
+  const parsed = parseEnv(rawEnv);
+  if (parsed.effectiveEnv !== "test") {
+    throw new EnvValidationError(
+      `Automated database tests require effectiveEnv === 'test' (got '${parsed.effectiveEnv}').`,
+    );
+  }
+  if (parsed.databaseUrlTest === undefined) {
+    throw new EnvValidationError("DATABASE_URL_TEST is required for PostgreSQL integration tests.");
+  }
+  if (
+    parsed.databaseUrlTest === parsed.databaseUrl ||
+    parsed.databaseUrlTest === parsed.databaseDirectUrl ||
+    parsed.databaseUrlTest === parsed.databaseDirectUrlTest
+  ) {
+    throw new EnvValidationError(
+      "DATABASE_URL_TEST must be isolated from development/runtime and migration credentials.",
+    );
+  }
+  return {
+    connectionString: parsed.databaseUrlTest,
+    maxPoolSize: parsed.dbPoolMax,
+    connectTimeoutMs: parsed.dbConnectTimeoutMs,
+    statementTimeoutMs: parsed.dbStatementTimeoutMs,
+    ...(parsed.dbSslCaCertPath !== undefined ? { sslCaCertPath: parsed.dbSslCaCertPath } : {}),
   };
 }
 

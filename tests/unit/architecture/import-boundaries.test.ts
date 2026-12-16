@@ -64,6 +64,10 @@ describe("import-boundaries (Revision 6 §3.2 & §3.3)", () => {
         code: 'import { AppError } from "@/infrastructure/errors";\nimport type { Task } from "@/domain/task";\nimport { helper } from "@/lib/util";\nexport const v = { AppError, helper };\nexport type T = Task;\n',
       },
       {
+        filePath: "src/repositories/drizzle/sample.ts",
+        code: 'import { eq } from "drizzle-orm";\nimport { Pool } from "pg";\nimport { AppError } from "@/infrastructure/errors";\nimport type { Task } from "@/domain/task";\nimport type { TaskRepository } from "@/repositories/task-repository";\nimport { helper } from "@/lib/util";\nexport const v = { eq, Pool, AppError, helper };\nexport type T = Task;\nexport type R = TaskRepository;\n',
+      },
+      {
         filePath: "src/services/sample.ts",
         code: 'import type { TaskRepository } from "@/repositories/task-repository";\nimport { AppError } from "@/infrastructure/errors";\nimport { validateWithSchema } from "@/validation/common";\nimport type { Task } from "@/domain/task";\nexport const v = { AppError, validateWithSchema };\nexport type R = TaskRepository;\nexport type T = Task;\n',
       },
@@ -97,10 +101,14 @@ describe("import-boundaries (Revision 6 §3.2 & §3.3)", () => {
       const messages = await lintVirtualFile(testCase.filePath, testCase.code);
       expect(messages, `Unexpected lint messages in ${testCase.filePath}`).toEqual([]);
     }
-  });
+  }, 15_000);
 
-  it("forbids drizzle-orm, drizzle-kit, @supabase/*, and pg across all 12 layers (including synthetic components)", async () => {
-    for (const { layer, sampleFile } of ALL_TWELVE_LAYERS) {
+  it("forbids drizzle-orm, drizzle-kit, @supabase/*, and pg across all non-Drizzle layers (including in-memory repositories)", async () => {
+    const layers = [
+      ...ALL_TWELVE_LAYERS,
+      { layer: "repositories/in-memory", sampleFile: "src/repositories/in-memory/sample.ts" },
+    ];
+    for (const { layer, sampleFile } of layers) {
       for (const dbImport of FORBIDDEN_DB_IMPORTS) {
         const messages = await lintVirtualFile(sampleFile, dbImport.statement);
         const errors = messages.filter((msg) => msg.severity === 2);
@@ -109,6 +117,22 @@ describe("import-boundaries (Revision 6 §3.2 & §3.3)", () => {
           `Expected ESLint error when ${layer} (${sampleFile}) imports ${dbImport.pkg}`,
         ).toBeGreaterThan(0);
       }
+    }
+  });
+
+  it("forbids drizzle-kit and @supabase/* inside src/repositories/drizzle/** while allowing drizzle-orm and pg", async () => {
+    for (const dbImport of FORBIDDEN_DB_IMPORTS.filter(
+      (item) => item.pkg === "drizzle-kit" || item.pkg === "@supabase/*",
+    )) {
+      const messages = await lintVirtualFile(
+        "src/repositories/drizzle/sample.ts",
+        dbImport.statement,
+      );
+      const errors = messages.filter((msg) => msg.severity === 2);
+      expect(
+        errors.length,
+        `Expected ESLint error when repositories/drizzle imports ${dbImport.pkg}`,
+      ).toBeGreaterThan(0);
     }
   });
 
@@ -192,6 +216,21 @@ describe("import-boundaries (Revision 6 §3.2 & §3.3)", () => {
         description: "app/api importing repositories",
         filePath: "src/app/api/sample.ts",
         code: 'import type { TaskRepository } from "@/repositories/task";\nexport type R = TaskRepository;\n',
+      },
+      {
+        description: "app/api importing repositories/drizzle",
+        filePath: "src/app/api/sample.ts",
+        code: 'import { createPostgresClient } from "@/repositories/drizzle/client";\nexport const v = createPostgresClient;\n',
+      },
+      {
+        description: "repositories/drizzle importing services",
+        filePath: "src/repositories/drizzle/sample.ts",
+        code: 'import type { TaskService } from "@/services/task";\nexport type S = TaskService;\n',
+      },
+      {
+        description: "repositories/drizzle importing next/server",
+        filePath: "src/repositories/drizzle/sample.ts",
+        code: 'import { NextResponse } from "next/server";\nexport const v = NextResponse;\n',
       },
       {
         description: "components (synthetic) importing infrastructure",
