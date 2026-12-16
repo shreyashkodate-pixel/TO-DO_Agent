@@ -1,15 +1,15 @@
 # Open Decisions Register — TO-DO
 
 **Prepared by:** Principal Software Architect & Technical Lead  
-**Last Updated:** 2026-12-16 (`OD-017` Reconciled for `WP-1E` — Approved `OD-017-01` through `OD-017-05` Option A)  
+**Last Updated:** 2026-12-16 (`WP-2A` Accepted — `OD-019`–`OD-024` Option A & `C-WP2A-02` Approved by Product Owner)  
 **Rule:** Only decisions explicitly approved by the Product Owner are marked `APPROVED`. All remaining decisions remain `OPEN` and must not be silently resolved.
 
 ---
 
 ## Summary Status
 
-- **Approved Decisions:** `OD-001` through `OD-009` (**9 Phase 0 decisions**, approved `2026-12-15`) + `OD-WP1B-01` & `OD-WP1B-02` (**2 `WP-1B` decisions**, approved `2026-12-15`) + `OD-WP1C-01` & `OD-WP1C-02` (**2 `WP-1C` decisions**, approved `2026-12-16`) + `OD-WP1D-01`, `OD-WP1D-02`, and `OD-013` Phase 1 Priority Option A (`2026-12-16`) + `OD-017` (`OD-017-01` through `OD-017-05`, approved `2026-12-16`) = **16 approved decisions + 1 partially approved (`OD-013`: Priority Option A approved, P1 Goal ownership remains `OPEN`)**
-- **Open Decisions:** `OD-010`–`OD-012`, `OD-013` (P1 Goal sub-item), `OD-014`–`OD-016`, and `OD-018`–`OD-031` (**20 fully `OPEN` + `OD-013` P1 Goal sub-item `OPEN`**; `OD-010`, `OD-012`, `OD-014`–`OD-016`, `OD-018` remain `OPEN` with mock/stub/v1-default behavior in Phase 1)
+- **Approved Decisions:** `OD-001` through `OD-009` (**9 Phase 0 decisions**, `2026-12-15`) + `OD-WP1B-01` & `OD-WP1B-02` (**2 `WP-1B` decisions**, `2026-12-15`) + `OD-WP1C-01` & `OD-WP1C-02` (**2 `WP-1C` decisions**, `2026-12-16`) + `OD-WP1D-01`, `OD-WP1D-02`, and `OD-013` Phase 1 Priority Option A (`2026-12-16`) + `OD-017` (`OD-017-01`–`05`, `2026-12-16`) + `OD-019` through `OD-024` (**6 Phase 2 `WP-2A` Option A decisions + `C-WP2A-02`**, `2026-12-16`) = **22 approved decisions + 1 partially approved (`OD-013`: Priority Option A approved, P1 Goal ownership remains `OPEN`)**
+- **Open Decisions:** `OD-010`–`OD-012`, `OD-013` (P1 Goal sub-item), `OD-014`–`OD-016`, `OD-018`, and `OD-025`–`OD-031` (**14 fully `OPEN` + `OD-013` P1 Goal sub-item `OPEN`**; `OD-010`, `OD-012`, `OD-014`–`OD-016`, `OD-018` remain `OPEN` with mock/stub/v1-default behavior in Phase 1/2)
 
 ---
 
@@ -74,16 +74,16 @@
 
 ---
 
-## 3. Phase 2 Decisions (Database & Durable Background Execution)
+## 3. Phase 2 Decisions (Database & Durable Background Execution — Approved by Product Owner `2026-12-16`)
 
-| ID | Decision Topic | Source Document(s) | Options / Candidate Defaults | Impact if Unresolved | Owner | Required By |
-|---|---|---|---|---|---|---|
-| **OD-019** | **Durable Scheduler & Background Job Mechanism** | `PRD.md` §6.4; `SRS.md` §3.5, §8; `API_SPECIFICATION.md` §3.8; `DATABASE_DESIGN.md` §4.9, §11 | Must support durable execution, retries, idempotency, observability; Redis/Celery are NOT approved without explicit decision. Choose e.g. DB outbox + Supabase/Vercel cron, `pg_cron`, or approved job runner; define reminder delivery channels. | Blocks P1 durable reminders and recurring task occurrence generation. | Tech Lead + Product Owner | Phase 2 / Deferred P1 |
-| **OD-020** | **Recurrence Representation & Occurrence Generation** | `DATABASE_DESIGN.md` §3.1, §3.2, §11; `SRS.md` `FR-SCHED-003` | Choose RRULE vs structured JSON cadence; eager vs on-completion vs worker occurrence generation. | Blocks recurring task schema and `TaskService` recurrence logic. | Tech Lead + Product Owner | Phase 2 / Deferred P1 |
-| **OD-021** | **Owner Key Type & Future Auth Mapping** | `DATABASE_DESIGN.md` §4.1, §11 | Choose `uuid` vs `text` for `owner_id` across all tables to match future Phase 5 auth provider. | Avoids primary/foreign-key type migration in Phase 5. | Tech Lead | Phase 2 |
-| **OD-022** | **Physical Schema, Constraints & Cascade Policies** | `DATABASE_DESIGN.md` §4.2, §4.3, §10, §11 | Finalize table/column names, owner-scoped uniqueness, `parentTaskId` self-FK cascade rules, project/category/tag cascades, and ERD. | Blocks Drizzle schema and initial migrations. | Tech Lead + Product Owner | Phase 2 |
-| **OD-023** | **Supabase RLS & Database Role Strategy** | `DATABASE_DESIGN.md` §5, §11 | Define DB connection roles (runtime vs migration) and whether/how RLS policies integrate with server-side identity propagation alongside repository scoping. | Blocks Phase 2 security architecture & isolation sign-off. | Tech Lead | Phase 2 |
-| **OD-024** | **Data Retention, Trace Redaction & Backup/Recovery Targets** | `DATABASE_DESIGN.md` §4.7, §9, §11; `PRD.md` §14 | Define retention/redaction rules for `agent_runs`, `tool_executions`, `messages`, Trash permanent-purge window, and backup/PITR/RPO/RTO targets. | Blocks operational/privacy readiness and purge jobs. | Product Owner + Tech Lead | Phase 2 (policy) / Phase 4 (ops) |
+| ID | Decision Topic | Source Document(s) | Approved Resolution (`Option A`) & Constraints | Status | Approved Phase |
+|---|---|---|---|---|---|
+| **OD-019** | **Durable Scheduler & Background Job Mechanism** | `PRD.md` §6.4; `SRS.md` §3.5, §8; `DATABASE_DESIGN.md` §4.9, §11; `PHASE_2_MASTER_IMPLEMENTATION_PLAN.md` §5.1 | **Approved (`Option A`):** Approve PostgreSQL transactional outbox (`SELECT ... FOR UPDATE SKIP LOCKED`) + `pg_cron` / authenticated sweep as target design, while **deferring `reminders`/`outbox_jobs` DDL and workers** to P1 Scheduling (no Redis/Celery). | **APPROVED** | Phase 2 / `WP-2A` (2026-12-16) |
+| **OD-020** | **Recurrence Representation & Occurrence Generation** | `DATABASE_DESIGN.md` §3.1, §3.2, §11; `SRS.md` `FR-SCHED-003`; `PHASE_2_MASTER_IMPLEMENTATION_PLAN.md` §5.2 | **Approved (`Option A`):** Structured Zod-validated JSONB cadence + IANA timezone + on-completion/bounded-horizon generation; **defer physical recurrence tables** to P1 Scheduling. | **APPROVED** | Phase 2 / `WP-2A` (2026-12-16) |
+| **OD-021** | **Owner Key Type & Future Auth Mapping** | `DATABASE_DESIGN.md` §4.1, §11; `src/domain/ids.ts`; `PHASE_2_MASTER_IMPLEMENTATION_PLAN.md` §5.3 | **Approved (`Option A`):** `owner_id TEXT NOT NULL CHECK (owner_id ~ '^[A-Za-z0-9._:-]{1,128}$')` across all tables (matches Phase 1 synthetic IDs & Phase 5 `auth.uid()::text` without migration). | **APPROVED** | Phase 2 / `WP-2A` (2026-12-16) |
+| **OD-022** | **Physical Schema, Constraints & Cascade Policies** | `DATABASE_DESIGN.md` §4.2, §4.3, §10, §11; `docs/DATABASE_SCHEMA.md`; `PHASE_2_MASTER_IMPLEMENTATION_PLAN.md` §5.4 | **Approved (`Option A` + `C-WP2A-02`):** 6 P0 tables (`tasks`, `conversations`, `messages`, `pending_actions`, `agent_runs`, `tool_executions`); `TEXT` nullable `project_id` slot (`OD-WP1B-01`); composite `UNIQUE (owner_id, id)` targets; PG 15+ column-specific `ON DELETE SET NULL (parent_task_id)` on `tasks` and `ON DELETE SET NULL (conversation_id)` on `pending_actions` (preserving `NOT NULL owner_id`); non-cascading `pending_actions.resource_id` for `TASK_PURGE` audit survival. `idempotency_records` remains deferred beyond Phase 2 P0 (`clientRequestId` message idempotency remains in scope). | **APPROVED** | Phase 2 / `WP-2A` (2026-12-16) |
+| **OD-023** | **Supabase RLS & Database Role Strategy** | `DATABASE_DESIGN.md` §5, §11; `docs/DATABASE_SECURITY_AND_RLS.md`; `PHASE_2_MASTER_IMPLEMENTATION_PLAN.md` §5.5 | **Approved (`Option A`):** 4 isolated Supabase environments; `app_runtime` (`NOBYPASSRLS`) vs `app_migrator` role separation; `REVOKE ALL` on `anon`/`authenticated`; `FORCE ROW LEVEL SECURITY`; transaction-local `set_config('app.current_owner_id', $1, true)` via `DrizzleUnitOfWork` (`ACTIVE → CLOSING → CLOSED`); documented trusted-runtime threat model. | **APPROVED** | Phase 2 / `WP-2A` (2026-12-16) |
+| **OD-024** | **Data Retention, Trace Redaction & Backup/Recovery Targets** | `DATABASE_DESIGN.md` §4.7, §9, §11; `docs/DATABASE_MIGRATION_STRATEGY.md`; `PHASE_2_MASTER_IMPLEMENTATION_PLAN.md` §5.6 | **Approved (`Option A`):** Pre-write trace redaction; `30d` Trash / `90d` trace & terminal confirmation retention policy; staging daily backups (`RPO <= 24h`, `RTO <= 4h`); prod daily backups + PITR (`RPO <= 15m`, `RTO <= 1h`). | **APPROVED** | Phase 2 / `WP-2A` (2026-12-16) |
 
 ---
 

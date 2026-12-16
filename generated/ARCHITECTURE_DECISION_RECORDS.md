@@ -1,8 +1,8 @@
 # Architecture Decision Records (ADR) — TO-DO
 
 **Prepared by:** Principal Software Architect & Technical Lead  
-**Date:** 2026-12-15  
-**Scope:** Records approved architectural decisions (`ADR-001` through `ADR-010`) grounded in the baseline documentation and Product Owner approvals `OD-001`–`OD-009`. Unresolved technical decisions are kept strictly separate in Section 2 and `OPEN_DECISIONS_REGISTER.md`.
+**Date:** 2026-12-16 (`WP-2A` Accepted — `ADR-011`–`ADR-017` Approved by Product Owner)  
+**Scope:** Records approved architectural decisions (`ADR-001` through `ADR-017`) grounded in the baseline documentation and Product Owner approvals (`OD-001`–`OD-009`, `OD-019`–`OD-024`, `C-WP2A-02`). Unresolved technical decisions are kept strictly separate in Section 2 and `OPEN_DECISIONS_REGISTER.md`.
 
 ---
 
@@ -128,7 +128,17 @@ The following technical decisions remain **OPEN** and must **not** be converted 
 2. **Planning/Bulk/Goal/Reminder/Memory/Research Policy & Missing Tool Schemas (`OD-011`–`OD-016`)** — Blocks respective deferred P1 modules and live Research/Memory execution.
 3. **API Cursor, PATCH Semantics, Optimistic Concurrency `version`, Idempotency Headers, `/api/ready` Split (`OD-017`)** — To be finalized during Phase 1 API contract freeze (`WP-1E`).
 4. **Tool & `messages.parts` JSONB Versioning Strategy (`OD-018`)** — To be finalized across Phase 1/2.
-5. **Durable Scheduler / Background Job Mechanism (`OD-019`) & Recurrence Model (`OD-020`)** — Required before Phase 2 / P1 Reminders & Recurrence (Redis/Celery remain unapproved).
-6. **Physical Database Schema, `owner_id` Type, Cascade Rules, Supabase RLS Strategy, Retention/Backup (`OD-021`–`OD-024`)** — Required before Phase 2 migrations.
-7. **Frontend Design Tokens, Screen Flows, Browser Matrix, Sound/Haptics Defaults (`OD-025`–`OD-027`)** — Required before Phase 3.
-8. **Numeric Performance/Cost/Eval Thresholds, Security Tooling, Auth Provider, Release Policy (`OD-028`–`OD-031`)** — Required before Phases 4 & 5.
+5. **Frontend Design Tokens, Screen Flows, Browser Matrix, Sound/Haptics Defaults (`OD-025`–`OD-027`)** — Required before Phase 3.
+6. **Numeric Performance/Cost/Eval Thresholds, Security Tooling, Auth Provider, Release Policy (`OD-028`–`OD-031`)** — Required before Phases 4 & 5.
+
+---
+
+## 3. Approved Phase 2 Architecture Decision Records (`WP-2A` — Product Owner Approved `2026-12-16`)
+
+- **`ADR-011` (`OD-019`, Status: `ACCEPTED`, PO Approved `2026-12-16`):** Target PostgreSQL Transactional Outbox + `pg_cron` scheduler pattern; defer `reminders`/`outbox_jobs` DDL and background workers to P1 Scheduling (Redis/Celery prohibited).
+- **`ADR-012` (`OD-020`, Status: `ACCEPTED`, PO Approved `2026-12-16`):** Structured JSONB cadence + IANA timezone + on-completion/bounded-horizon occurrence generation; defer recurrence DDL to P1 Scheduling.
+- **`ADR-013` (`OD-021`, Status: `ACCEPTED`, PO Approved `2026-12-16`):** Use `TEXT NOT NULL CHECK (owner_id ~ '^[A-Za-z0-9._:-]{1,128}$')` for `owner_id` across all tables to match Phase 1 synthetic IDs and Phase 5 `auth.uid()::text` without migration.
+- **`ADR-014` (`OD-022` & `C-WP2A-02`, Status: `ACCEPTED`, PO Approved `2026-12-16`):** Materialize 6 P0 tables (`tasks`, `conversations`, `messages`, `pending_actions`, `agent_runs`, `tool_executions`); `TEXT` nullable `project_id` slot; composite `UNIQUE (owner_id, id)` targets with PostgreSQL 15+ column-specific `ON DELETE SET NULL (parent_task_id)` and `ON DELETE SET NULL (conversation_id)` preserving `NOT NULL owner_id`; non-cascading `pending_actions.resource_id` for `TASK_PURGE` audit survival. `idempotency_records` remains deferred beyond Phase 2 P0 (`clientRequestId` message idempotency remains in scope).
+- **`ADR-015` (`OD-023`, Status: `ACCEPTED`, PO Approved `2026-12-16`):** Four isolated Supabase projects (dev, automated testing, staging/preview, prod); `app_runtime` (`NOBYPASSRLS`) vs `app_migrator` role separation; `FORCE ROW LEVEL SECURITY` with fail-closed `NULLIF(current_setting('app.current_owner_id', true), '')`; `REVOKE ALL` from `anon`/`authenticated`; documented trusted-runtime threat model.
+- **`ADR-016` (`OD-024`, Status: `ACCEPTED`, PO Approved `2026-12-16`):** Pre-write trace redaction; `30d` Trash and `90d` trace/terminal confirmation retention policies; staging daily backups (`RPO <= 24h`, `RTO <= 4h`) and production daily backups + PITR (`RPO <= 15m`, `RTO <= 1h`).
+- **`ADR-017` (`NFR-REL-001`, Status: `ACCEPTED`, PO Approved `2026-12-16`):** Preserve `UnitOfWork.runInTransaction<T>(work)` unchanged via `DrizzleUnitOfWork` using a per-frame `opMutex` single-active-leaf `AsyncLocalStorage` stack, `"ACTIVE" → "CLOSING" → "CLOSED"` in-flight operation settlement, lazy-bind-once `ownerId` (`set_config(..., true)`), sequentialized `SAVEPOINT` nesting with rollback `boundOwnerId` restoration, and `client.release(connectionBroken)` broken-socket disposal.
