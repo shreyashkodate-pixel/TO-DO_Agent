@@ -351,6 +351,9 @@ export class InMemoryTaskRepository implements TaskRepository {
       if (query.status !== undefined && record.status !== query.status) {
         return false;
       }
+      if (query.excludeCompleted === true && record.status === "COMPLETED") {
+        return false;
+      }
       if (query.priority !== undefined && record.priority !== query.priority) {
         return false;
       }

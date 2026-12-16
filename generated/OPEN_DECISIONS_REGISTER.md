@@ -1,14 +1,14 @@
 # Open Decisions Register — TO-DO
 
 **Prepared by:** Principal Software Architect & Technical Lead  
-**Last Updated:** 2026-12-16 (`WP-1B` Revision 11 — `C-18` `C16-T03` Nested Mutex Lifecycle & `C16-T04` Failure-Mode Distinction)  
+**Last Updated:** 2026-12-16 (`WP-1C` Authorized — Approved `OD-WP1C-01` & `OD-WP1C-02`)  
 **Rule:** Only decisions explicitly approved by the Product Owner are marked `APPROVED`. All remaining decisions remain `OPEN` and must not be silently resolved.
 
 ---
 
 ## Summary Status
 
-- **Approved Decisions:** `OD-001` through `OD-009` (**9 Phase 0 decisions**, approved `2026-12-15`) + `OD-WP1B-01` & `OD-WP1B-02` (**2 `WP-1B` decisions**, approved `2026-12-15`) = **11 approved decisions**
+- **Approved Decisions:** `OD-001` through `OD-009` (**9 Phase 0 decisions**, approved `2026-12-15`) + `OD-WP1B-01` & `OD-WP1B-02` (**2 `WP-1B` decisions**, approved `2026-12-15`) + `OD-WP1C-01` & `OD-WP1C-02` (**2 `WP-1C` decisions**, approved `2026-12-16`) = **13 approved decisions**
 - **Open Decisions:** `OD-010` through `OD-031` (**22 decisions** remaining `OPEN`)
 
 ---
@@ -33,6 +33,13 @@
 |---|---|---|---|---|---|
 | **OD-WP1B-01** | **`Project` Scope in `WP-1B`** | `OPEN_DECISIONS_REGISTER.md` `OD-001` (`ADR-002`); `SRS.md` §3.3; `WP_1B_IMPLEMENTATION_PLAN.md` §3.2 `C-2`, §6.3 | **Approved:** **Defer `Project` implementation** (`Project` entity, `ProjectRepository`, `ProjectService`, and Project CRUD/tools remain deferred to P1 per `OD-001`); **retain only a nullable `ProjectId` (`projectId: ProjectId \| null`) structural reference** on `Task`.<br>**Rationale & Constraints:** Prevents Phase 1 scope expansion and avoids inventing unresolved project deletion/cascade policies (`OD-022`). | **APPROVED** | Phase 1 / `WP-1B` (2026-12-15) |
 | **OD-WP1B-02** | **Subtask Hierarchy Checks in `WP-1B`** | `OD-005` (`ADR-006`); `OD-022`; `WP_1B_IMPLEMENTATION_PLAN.md` §8.1, §21 | **Approved:** **Enforce immediate self-parent (`parentTaskId !== id`) and same-owner `parentTaskId` checks** in `WP-1B`; **defer advanced hierarchy rules** (multi-level cycles, depth caps, cascade/reparent policies) to P1 / Phase 2 (`OD-022`). | **APPROVED** | Phase 1 / `WP-1B` (2026-12-15) |
+
+### 1C. `WP-1C` Architecture & Service Decisions (Approved by Product Owner, 2026-12-16)
+
+| ID | Decision Topic | Source Document(s) | Approved Resolution, Rationale & Constraints | Status | Approved Phase |
+|---|---|---|---|---|---|
+| **OD-WP1C-01** | **`TaskListQuery.excludeCompleted` Filter** | `AGENT_TOOL_CATALOGUE.md` §4.7; `ADR-003`; `WP_1C_IMPLEMENTATION_PLAN.md` §3.1, §20.2 | **Approved:** Add `excludeCompleted?: boolean` to `TaskListQuery` and apply inside `InMemoryTaskRepository.list` query predicate **before** sorting, cursor pagination, and `totalCount`, preserving `PredicateWatch` tracking, MVCC guarantees, and existing behavior when omitted or `false`. | **APPROVED** | Phase 1 / `WP-1C` (2026-12-16) |
+| **OD-WP1C-02** | **Idempotent `TaskService.complete` & `reopen`** | `API_SPECIFICATION.md` §3.2; `OD-002`; `WP_1C_IMPLEMENTATION_PLAN.md` §5.3, §20.2 | **Approved:** `complete` on an already-`COMPLETED`, non-trashed task returns unchanged without modifying `completedAt` or `version`; `reopen` on an already-active, non-`COMPLETED`, non-trashed task returns unchanged without modifying `completedAt` or `version` (reopening `COMPLETED` transitions to `TODO` and clears `completedAt`); both throw `ConflictError` on trashed tasks. | **APPROVED** | Phase 1 / `WP-1C` (2026-12-16) |
 
 *(Note: Engineering governance constraints from `WP-1B` review findings `C-1`–`C-18`—including `InMemoryUnitOfWork` hierarchical `TransactionFrame` (`"ACTIVE" → "CLOSING" → "CLOSED"`), `C-9`/`C-10` per-frame in-flight operation & nested-promise settlement, `C-11` Option C per-frame delta overlays, `C-12` multi-level ancestor conflict validation & read/write-set propagation, `C-13` separation of private write allocation (`localOpSeq`) from commit-time visibility (`store.committedSeq` / ancestor `localCommitSeq`) and inherited `ancestorCutoffs`, `C-14` MVCC snapshot collection scans + `PredicateWatch` phantom prevention & strengthened `C14-T02`, `C-15` exception-safe `try/finally` rollback guaranteeing `"CLOSED"` transitions for child/root frames, `txMutex` release, parent preservation, settled cleanup & idempotent rollback on `detectConflicts` failures, `C-16` moving root frame initialization inside `try/finally` and preserving `primaryError` across cleanup/pruning faults, `C-17` eliminating dead `!hasPrimaryError && !committed` branches via a reachable two-phase cleanup policy separating pre-commit settlement errors from strictly non-throwing `finally` abort/GC cleanup plus aligned `C16-T03`/`C16-T05`, `C-18` correcting `C16-T03` Case C nested mutex retention while parent `F0` stays active until `commitRoot` exits and distinguishing pre-commit settlement, rollback cleanup, post-commit history-pruning, and error-unwinding history-pruning outcomes in `C16-T04`, `EXPIRED` persistence on confirmation rejection, `FailClosedIdentityResolver` trust boundaries, and `TASK_PURGE` confirmation proof—are tracked in `WP_1B_IMPLEMENTATION_PLAN.md` Revision 11 and `REQUIREMENTS_TRACEABILITY_MATRIX.md` without modifying `OD-010`–`OD-031` `OPEN` status.)*
 

@@ -30,6 +30,7 @@ export interface UpdateTaskRecordInput {
 export interface TaskListQuery {
   readonly view?: TaskViewFilter;
   readonly status?: TaskStatus;
+  readonly excludeCompleted?: boolean;
   readonly priority?: TaskPriority;
   readonly search?: string;
   readonly dueBefore?: string;
