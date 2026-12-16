@@ -23,6 +23,7 @@ export interface CreateApiRuntimeOptions {
   readonly clock?: ServiceClock;
   readonly logger?: Logger;
   readonly identityResolver?: IdentityResolver;
+  readonly services?: ServicesRuntime;
   readonly orchestratorOverrides?: Partial<
     Omit<
       DefaultOrchestratorRuntimeDependencies,
@@ -43,11 +44,13 @@ export function createApiRuntime(options: CreateApiRuntimeOptions = {}): ApiRunt
       service: "to-do-api",
     });
 
-  const services = createServicesRuntime({
-    env,
-    clock: options.clock,
-    logger,
-  });
+  const services =
+    options.services ??
+    createServicesRuntime({
+      env,
+      clock: options.clock,
+      logger,
+    });
 
   const orchestratorRuntime = createDefaultOrchestratorRuntime({
     taskToolsDeps: {
