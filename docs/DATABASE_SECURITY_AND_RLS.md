@@ -1,9 +1,9 @@
-# Database Security & Row-Level Security Specification (`WP-2A`)
+# Database Security & Row-Level Security Specification (`WP-2A` / `WP-2G` Verified)
 ## TO-DO — Role Separation, `FORCE RLS`, Pool Safety & Trusted-Runtime Threat Model
 
 **Project:** TO-DO *(temporary project name; official application name pending Product Owner decision)*  
-**Work Package:** Phase 2 — `WP-2A` (Pending PO Approval of `OD-023` & `OD-024`)  
-**Date:** `2026-12-16`
+**Work Package:** Phase 2 — `WP-2A` (`OD-023`/`OD-024` Approved Option A) & `WP-2G` Verified  
+**Date:** `2026-12-17`
 
 ---
 
@@ -17,13 +17,13 @@
 
 ---
 
-## 2. Database Role Architecture (`OD-023` Proposed)
+## 2. Database Role Architecture (`OD-023` Approved)
 
 | Role | Connection Variable | Attributes & Privileges | Prohibited Uses |
 |---|---|---|---|
-| **`app_migrator`** | `DATABASE_DIRECT_URL` / `DATABASE_DIRECT_URL_TEST` | Schema owner / DDL privileges for Drizzle Kit migrations only | **Never** used by Next.js API routes, services, or runtime pool |
-| **`app_runtime`** | `DATABASE_URL` / `DATABASE_URL_TEST` | `NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS`; `USAGE` on `public`; `SELECT, INSERT, UPDATE, DELETE` on the 6 P0 tables only | **Never** runs DDL (`CREATE`/`ALTER`/`DROP`), **never** holds `BYPASSRLS` |
-| **`anon`, `authenticated`** | Supabase PostgREST client roles | `REVOKE ALL ON ALL TABLES IN SCHEMA public FROM anon, authenticated` | **Zero** direct table access until Phase 5 Auth (`OD-030`) |
+| **`app_migrator`** *(target separate login role; shared Supabase currently connects as `postgres` for DDL migrations)* | `DATABASE_DIRECT_URL` / `DATABASE_DIRECT_URL_TEST` | Schema owner / DDL privileges for Drizzle Kit migrations only | **Never** used by Next.js API routes, services, or runtime pool |
+| **`app_runtime`** | `DATABASE_URL` / `DATABASE_URL_TEST` + `SET LOCAL ROLE "app_runtime"` on every transaction | `NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS`; `USAGE` on `public` (`CREATE` revoked); `SELECT, INSERT, UPDATE, DELETE` on the 6 P0 tables only | **Never** runs DDL (`CREATE`/`ALTER`/`DROP`), **never** holds `BYPASSRLS` |
+| **`anon`, `authenticated`, `PUBLIC`** | Supabase PostgREST client roles | `REVOKE ALL ON TABLE "public".<p0_table> FROM PUBLIC, anon, authenticated` | **Zero** direct P0 table access until Phase 5 Auth (`OD-030`) |
 
 ---
 
