@@ -391,27 +391,34 @@ describe("WP-2E PostgresOwnerScope, error mapping, and trace redaction", () => {
     ).rejects.toThrowError(ForbiddenError);
     expect(queries.filter((q) => q.sql === "ROLLBACK").length).toBeGreaterThanOrEqual(1);
 
-    // Nested runTransaction is rejected explicitly in WP-2E
-    await expect(
-      scope.runTransaction(async () => scope.runTransaction(async () => 1)),
-    ).rejects.toThrowError(ConflictError);
-
-    // Unawaited queued operation inside runTransaction sees closed frame and rejects with ConflictError
-    let pendingOutcome: Promise<unknown> | undefined;
-    await scope.runTransaction(async () => {
-      let markFirstStarted!: () => void;
-      const firstStarted = new Promise<void>((resolve) => {
-        markFirstStarted = resolve;
-      });
-      void scope.withOwner(OWNER_A, async () => {
-        markFirstStarted();
-        await new Promise((resolve) => setTimeout(resolve, 15));
-        return 1;
-      });
-      await firstStarted;
-      pendingOutcome = scope.withOwner(OWNER_A, async () => 9).catch((err: unknown) => err);
-      return 1;
+    // Nested runTransaction succeeds via SAVEPOINT in WP-2F
+    const nestedOut = await scope.runTransaction(async () => {
+      const outer = await scope.withOwner(OWNER_A, async () => 1);
+      const inner = await scope.runTransaction(async () => scope.withOwner(OWNER_A, async () => 2));
+      return outer + inner;
     });
+    expect(nestedOut).toBe(3);
+    expect(queries.some((q) => q.sql === "SAVEPOINT sp_1")).toBe(true);
+    expect(queries.some((q) => q.sql === "RELEASE SAVEPOINT sp_1")).toBe(true);
+
+    // Unawaited queued operation inside runTransaction triggers root dangling rollback + ConflictError
+    let pendingOutcome: Promise<unknown> | undefined;
+    await expect(
+      scope.runTransaction(async () => {
+        let markFirstStarted!: () => void;
+        const firstStarted = new Promise<void>((resolve) => {
+          markFirstStarted = resolve;
+        });
+        void scope.withOwner(OWNER_A, async () => {
+          markFirstStarted();
+          await new Promise((resolve) => setTimeout(resolve, 15));
+          return 1;
+        });
+        await firstStarted;
+        pendingOutcome = scope.withOwner(OWNER_A, async () => 9).catch((err: unknown) => err);
+        return 1;
+      }),
+    ).rejects.toThrowError(ConflictError);
     expect(await pendingOutcome).toBeInstanceOf(ConflictError);
 
     // Error thrown inside runTransaction rolls back and maps PG error cleanly

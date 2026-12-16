@@ -1,10 +1,13 @@
 import { resolveRuntimeDatabaseConfig, type AppEnv, type StorageMode } from "@/infrastructure/env";
+import { ModelUnavailableError } from "@/infrastructure/errors";
 import type { Logger } from "@/infrastructure/logger";
 import type { AgentRunRepository } from "@/repositories/agent-run-repository";
 import type { ConversationRepository } from "@/repositories/conversation-repository";
 import {
   createDrizzleRepositories,
   createPostgresClient,
+  MIN_POSTGRES_VERSION_NUM,
+  type DrizzleUnitOfWorkHooks,
   type PostgresClientHandle,
 } from "@/repositories/drizzle";
 import type { PendingActionRepository } from "@/repositories/pending-action-repository";
@@ -16,6 +19,12 @@ import { createExecutionTraceService, ExecutionTraceService } from "./execution-
 import { createInMemoryServicesRuntime } from "./in-memory-runtime";
 import type { ServiceClock } from "./service-context";
 import { createTaskService, TaskService } from "./task-service";
+
+export interface StorageReadinessResult {
+  readonly ok: boolean;
+  readonly mode: "phase-1" | "phase-2-db";
+  readonly checks: Readonly<Record<string, string>>;
+}
 
 export interface ServicesRuntime {
   readonly storageMode: StorageMode;
@@ -30,6 +39,7 @@ export interface ServicesRuntime {
   readonly executionTraceService: ExecutionTraceService;
   readonly clock: ServiceClock;
   readonly postgresClient?: PostgresClientHandle;
+  checkReadiness(): Promise<StorageReadinessResult>;
   close(): Promise<void>;
 }
 
@@ -38,27 +48,17 @@ export interface CreateServicesRuntimeOptions {
   readonly clock?: ServiceClock;
   readonly logger?: Logger;
   readonly postgresClient?: PostgresClientHandle;
+  readonly unitOfWorkHooks?: DrizzleUnitOfWorkHooks;
 }
 
 /**
- * Deterministic storage-mode runtime selector preserving Phase 1 in-memory defaults while activating
- * Drizzle PostgreSQL persistence when STORAGE_MODE === 'postgres' (WP-2E).
+ * Constructs the PostgreSQL-backed services runtime powered by DrizzleUnitOfWork and
+ * persistent Drizzle repositories (WP-2F), with bounded SELECT 1 + role readiness probing.
  */
-export function createServicesRuntime(options: CreateServicesRuntimeOptions): ServicesRuntime {
+export function createPostgresServicesRuntime(
+  options: CreateServicesRuntimeOptions,
+): ServicesRuntime {
   const { env } = options;
-
-  if (env.storageMode === "memory") {
-    const inMemory = createInMemoryServicesRuntime({
-      env,
-      clock: options.clock,
-      logger: options.logger,
-    });
-    return {
-      ...inMemory,
-      storageMode: "memory",
-      close: async () => undefined,
-    };
-  }
 
   const clock: ServiceClock = options.clock ?? {
     nowIso: () => new Date().toISOString(),
@@ -72,7 +72,7 @@ export function createServicesRuntime(options: CreateServicesRuntimeOptions): Se
       logger: options.logger,
     });
 
-  const bundle = createDrizzleRepositories(pgClient);
+  const bundle = createDrizzleRepositories(pgClient, options.unitOfWorkHooks);
 
   const taskService = createTaskService({
     taskRepository: bundle.taskRepository,
@@ -120,10 +120,60 @@ export function createServicesRuntime(options: CreateServicesRuntimeOptions): Se
     executionTraceService,
     clock,
     postgresClient: pgClient,
+    async checkReadiness(): Promise<StorageReadinessResult> {
+      try {
+        const health = await pgClient.checkHealth();
+        if (!health.ok || health.serverVersionNum < MIN_POSTGRES_VERSION_NUM) {
+          throw new ModelUnavailableError("PostgreSQL server version or health check failed.");
+        }
+        const roleVerified = await bundle.unitOfWork.verifyRuntimeRole();
+        return {
+          ok: true,
+          mode: "phase-2-db",
+          checks: {
+            database: "ok",
+            databaseRole: roleVerified ? "app_runtime_verified" : "runtime_pool_verified",
+          },
+        };
+      } catch (err) {
+        options.logger?.error("postgres.readiness_failed", {
+          errorName: err instanceof Error ? err.name : "UnknownError",
+        });
+        throw new ModelUnavailableError("PostgreSQL database readiness check failed.");
+      }
+    },
     close: async () => {
       if (ownsClient) {
         await pgClient.close();
       }
     },
   };
+}
+
+/**
+ * Deterministic storage-mode runtime selector preserving Phase 1 in-memory defaults while activating
+ * Drizzle PostgreSQL persistence when STORAGE_MODE === 'postgres' (WP-2E / WP-2F).
+ */
+export function createServicesRuntime(options: CreateServicesRuntimeOptions): ServicesRuntime {
+  if (options.env.storageMode === "memory") {
+    const inMemory = createInMemoryServicesRuntime({
+      env: options.env,
+      clock: options.clock,
+      logger: options.logger,
+    });
+    return {
+      ...inMemory,
+      storageMode: "memory",
+      checkReadiness: async () => ({
+        ok: true,
+        mode: "phase-1",
+        checks: {
+          inMemoryRuntime: "ok",
+        },
+      }),
+      close: async () => undefined,
+    };
+  }
+
+  return createPostgresServicesRuntime(options);
 }
