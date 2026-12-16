@@ -121,9 +121,10 @@ describe("WP-1E architecture boundaries & phase isolation", () => {
     expect(rawConfig).toContain("app-api");
   });
 
-  it("enforces zero Phase 2–5 UI, database, live LLM, or worker artifacts", () => {
+  it("enforces zero Phase 3–5 UI, live LLM, or unapproved worker artifacts while allowing authorized WP-2B/2D Drizzle files", () => {
     expect(fs.existsSync(path.join(WORKSPACE_ROOT, "src/components"))).toBe(false);
     expect(fs.existsSync(path.join(WORKSPACE_ROOT, "src/app/page.tsx"))).toBe(false);
-    expect(fs.existsSync(path.join(WORKSPACE_ROOT, "drizzle.config.ts"))).toBe(false);
+    expect(fs.existsSync(path.join(WORKSPACE_ROOT, "drizzle.config.ts"))).toBe(true);
+    expect(fs.existsSync(path.join(WORKSPACE_ROOT, "drizzle"))).toBe(true);
   });
 });
