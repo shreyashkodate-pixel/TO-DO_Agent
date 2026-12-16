@@ -7,16 +7,13 @@ import type { IdentityResolver } from "@/domain/identity";
 import { getEnv, type AppEnv } from "@/infrastructure/env";
 import { FailClosedIdentityResolver } from "@/infrastructure/identity-resolver";
 import { createLogger, type Logger } from "@/infrastructure/logger";
-import {
-  createInMemoryServicesRuntime,
-  type InMemoryServicesRuntime,
-} from "@/services/in-memory-runtime";
 import type { ServiceClock } from "@/services/service-context";
+import { createServicesRuntime, type ServicesRuntime } from "@/services/storage-runtime";
 
 export interface ApiRuntime {
   readonly env: AppEnv;
   readonly logger: Logger;
-  readonly services: InMemoryServicesRuntime;
+  readonly services: ServicesRuntime;
   readonly orchestratorRuntime: DefaultOrchestratorRuntime;
   readonly identityResolver: IdentityResolver;
 }
@@ -46,7 +43,7 @@ export function createApiRuntime(options: CreateApiRuntimeOptions = {}): ApiRunt
       service: "to-do-api",
     });
 
-  const services = createInMemoryServicesRuntime({
+  const services = createServicesRuntime({
     env,
     clock: options.clock,
     logger,
@@ -102,5 +99,20 @@ export function setTestApiRuntime(runtime: ApiRuntime | null): void {
 }
 
 export function resetApiRuntime(): void {
+  const previous = activeRuntime;
   activeRuntime = null;
+  if (previous !== null) {
+    void previous.services.close().catch(() => undefined);
+  }
+}
+
+/**
+ * Awaits clean disposal of the active API runtime (including any owned PostgreSQL pool).
+ */
+export async function disposeApiRuntime(): Promise<void> {
+  const previous = activeRuntime;
+  activeRuntime = null;
+  if (previous !== null) {
+    await previous.services.close();
+  }
 }
