@@ -1,7 +1,7 @@
 # Project Progress — TO-DO
 
 **Last Updated:** 2026-12-16  
-**Current Stage:** Phase 0 Closed | `WP-1A` Accepted (`0cafe2a`) | `WP-1B` Accepted (`e40d360`) | `WP-1C` Accepted (`937d3fe`) | `WP-1D` Implementation Complete (Pending PO Acceptance)  
+**Current Stage:** Phase 0 Closed | Phase 1 Closed & Accepted (`WP-1A`–`WP-1E`; Mocked / In-Memory P0 Backend) | Phase 2 Not Started (Gated)  
 **Workspace:** `/Users/apple/Documents/Projects/TO-DO_Agent`  
 **Runtime Observed:** Node.js `v24.19.0` | npm `11.17.0`
 
@@ -9,7 +9,7 @@
 
 ## 1. Repository & Git Snapshot
 
-- **Git Branch:** `main` (Phase 0 baseline `dafeec9`, followed by `WP-1A` and `WP-1B` implementation commits).
+- **Git Branch & Baseline:** `main...origin/main` (`dafeec9` Phase 0 -> `0cafe2a` `WP-1A` -> `e40d360` `WP-1B` -> `937d3fe` `WP-1C` -> `601be7f` `WP-1D` -> `WP-1E` & Phase 1 final closure accepted & authorized for consolidation on `main`).
 - **Build/Type Cache Hygiene (`TR-WP1A-02`):** `*.tsbuildinfo` and `next-env.d.ts` (which references `.next/types/`) are gitignored alongside `.next/`, `node_modules/`, and `coverage/`.
 - **Env / Secrets State:** Only `.env.example` exists; no `.env` / `.env.local` files exist and zero secrets have ever been inspected or exposed.
 
@@ -23,8 +23,8 @@
 | **Phase 1 / `WP-1A` — Backend Foundation & Tooling** | **ACCEPTED (`PASS`)** | Implemented & verified per `generated/WP_1A_IMPLEMENTATION_PLAN.md` (Rev 6). Verified prior to `WP-1B` planning (`WP_1A_FINAL_VERIFICATION_REPORT.md`): `npm run check` exit `0` (`tsc --noEmit` 0 errors, `eslint .` 0 errors/warnings, 19-file `prettier --check` clean, `vitest run` 6/6 files, 23/23 tests), `npm ls --all` exit `0`, `npx next typegen` exit `0`. |
 | **Phase 1 / `WP-1B` — Domain, Identity, Repositories & Ports** | **ACCEPTED (`e40d360`, `PASS`)** | Implemented & accepted (`Revision 11`, `C-1`–`C-18`, `OD-WP1B-01`/`02`): `src/domain/`, `src/lib/date-time.ts`, `src/infrastructure/identity-resolver.ts`, `src/repositories/` + `in-memory/`. Completion report: `WP_1B_IMPLEMENTATION_COMPLETION_REPORT.md`. |
 | **Phase 1 / `WP-1C` — Shared Application Services** | **ACCEPTED (`937d3fe`, `PASS`)** | Implemented & verified with critical branch remediation (`116/116` tests passing, `98.27%` stmts / `97.08%` branches on `src/services/`, `100%` on `src/validation/`, `100%` critical branch coverage): `TaskService`, `ConversationService` (`ConversationHistoryPort`), `ConfirmationService`, `OD-WP1C-01`/`02`. Reports: `WP_1C_IMPLEMENTATION_COMPLETION_REPORT.md`, `WP_1C_FINAL_COVERAGE_REMEDIATION_REPORT.md`. |
-| **Phase 1 / `WP-1D` — Orchestrator, Agents, Tools & Streaming** | **IMPLEMENTED & VERIFIED (Pending PO Acceptance)** | Implemented & verified per `generated/WP_1D_IMPLEMENTATION_PLAN.md`, `OD-013` Option A (`updateTaskPriority`), `OD-WP1D-01` (`ExecutionTraceService`), and `OD-WP1D-02` (`reopenTask`/`restoreTask`, `CR-04`). `npm run check` (`31/31` files, `135/135` tests, `24/24` offline eval scenarios) + `95.22%` WP-1D stmts (`100%` critical branch coverage). Report: `WP_1D_IMPLEMENTATION_COMPLETION_REPORT.md`. |
-| **Phase 1 / `WP-1E` — P0 API Routes & Phase 1 Verification** | **NOT STARTED** | Next.js App Router API routes + `NextResponse` HTTP adapter (`src/app/api/`), full Phase 1 verification suite. |
+| **Phase 1 / `WP-1D` — Orchestrator, Agents, Tools & Streaming** | **ACCEPTED (`601be7f`, `PASS`)** | Implemented & verified per `generated/WP_1D_IMPLEMENTATION_PLAN.md`, `OD-013` Option A (`updateTaskPriority`), `OD-WP1D-01` (`ExecutionTraceService`), and `OD-WP1D-02` (`reopenTask`/`restoreTask`, `CR-04`). `npm run check` (`31/31` files, `135/135` tests, `24/24` offline eval scenarios) + `95.22%` WP-1D stmts (`100%` critical branch coverage). Reports: `WP_1D_IMPLEMENTATION_COMPLETION_REPORT.md`, `WP_1D_FINAL_ACCEPTANCE_AUDIT.md`. |
+| **Phase 1 / `WP-1E` — P0 API Routes & Phase 1 Verification** | **ACCEPTED (`PASS`)** | Implemented, accepted & closed with all 15 Next.js App Router endpoints under `src/app/api/**`, `src/validation/api.ts`, `src/services/in-memory-runtime.ts`, and `src/agent/orchestrator/default-orchestrator.ts` per PO-approved `OD-017-01`–`05`. `npm run check` (`37/37` files, `150/150` tests, `0` skipped), `npx next typegen` exit `0`, and `99.58%` (`238/239`) `WP-1E` Core stmts/lines with `100.00%` (`99/99`) branches (`100%` critical branch coverage). Reports: `WP_1E_IMPLEMENTATION_COMPLETION_REPORT.md`, `WP_1E_DOCUMENTATION_UPDATE_REPORT.md`, `PHASE_1_FINAL_ACCEPTANCE_AND_CLOSURE_REPORT.md`. |
 | **Phase 2 — Database Development** | **NOT STARTED (Gated)** | Supabase PostgreSQL, Drizzle ORM/Kit, migrations, DB repositories (`drizzle-orm`, `drizzle-kit`, `@supabase/*`, `pg` prohibited across all Phase 1 layers). |
 | **Phase 3 — Frontend Development** | **NOT STARTED (Gated)** | Traditional & Agentic UI (`src/components/`), responsive layouts, animations, audio/haptics. Blocked until Phase 1 & 2 sign-off + `OD-025` design approval. |
 | **Phase 4 — System Integration & Release Validation** | **NOT STARTED (Gated)** | Full E2E, security threat tests, perf/cost/eval verification (`OD-028`, `OD-029`). |
@@ -32,7 +32,7 @@
 
 ---
 
-## 3. Approved Decisions (`11 APPROVED` / `22 OPEN`)
+## 3. Approved Decisions (`16 APPROVED + 1 PARTIAL` / `20 OPEN + 1 PARTIAL`)
 
 1. **`OD-001`–`OD-009` (`ADR-002`–`ADR-010`, Approved `2026-12-15`):**
    - `OD-001`: Phase 1 = P0 core backend + multi-agent & streaming foundation (P1 business domains deferred).
@@ -47,11 +47,13 @@
 2. **`WP-1B` Product Owner Decisions (Approved `2026-12-15`):**
    - **`OD-WP1B-01`:** Defer `Project` entity/repository/service to P1; retain only nullable `projectId: ProjectId | null` on `Task`.
    - **`OD-WP1B-02`:** Enforce immediate `parentTaskId !== id` and same-owner `parentTaskId` checks in `WP-1B`; defer multi-level cycle/depth/cascade rules (`OD-022`).
-3. **Open Decisions Preserved (`OD-010`–`OD-031`):** All `22` decisions remain `OPEN` in `generated/OPEN_DECISIONS_REGISTER.md`.
+3. **`WP-1C`, `WP-1D` & `WP-1E` Product Owner Decisions (Approved `2026-12-16`):**
+   - `OD-WP1C-01`/`02`, `OD-WP1D-01`/`02`, `OD-013` Priority Option A, and `OD-017` (`OD-017-01` through `OD-017-05` Option A) are recorded in `generated/OPEN_DECISIONS_REGISTER.md`.
+4. **Remaining Open Decisions Preserved (`20` fully `OPEN` + `OD-013` P1 Goal sub-item `OPEN`):** `OD-010`–`OD-012`, `OD-013` (P1 Goals), `OD-014`–`OD-016`, and `OD-018`–`OD-031` remain `OPEN` in `generated/OPEN_DECISIONS_REGISTER.md`.
 
 ---
 
-## 4. `WP-1B` Review History (`C-1`–`C-17` Preserved)
+## 4. `WP-1B` Review History (`C-1`–`C-18` Preserved)
 
 | Revision(s) | Findings Addressed | Summary |
 |---|---|---|
@@ -67,16 +69,16 @@
 
 ## 5. Mandatory Governance & Session Rules
 
-1. Do **not** begin `WP-1C` implementation until the Product Owner reviews `WP_1B_IMPLEMENTATION_COMPLETION_REPORT.md` and authorizes `WP-1C` planning/implementation.
+1. Do **not** begin Phase 2 (PostgreSQL/Drizzle/Supabase) or Phase 3 (Frontend UI) implementation until the Product Owner explicitly authorizes Phase 2 planning and approves the Phase 2 plan (`OD-019`–`OD-024`).
 2. Never read, print, inspect, or expose `.env` files or secret values.
-3. Never install `@ai-sdk/*` provider SDKs while `OD-010` is `OPEN`, or introduce Redis/Celery without approval.
-4. Preserve all `WP-1A` ESLint import boundaries (`src/domain/` pure, `src/validation/` no infrastructure imports, `src/infrastructure/` no Next.js, agents/tools/orchestrator/API never importing repositories directly, zero DB packages in Phase 1).
-5. Explicitly append every new `WP-1B` file to `package.json` `format:check` allowlist during Step 4 of `WP-1B` implementation (never use broad Prettier globs).
+3. Never install `@ai-sdk/*` live provider SDKs while `OD-010` is `OPEN`, or introduce Redis/Celery without explicit approval.
+4. Preserve all ESLint import boundaries (`src/domain/` pure, `src/validation/` no infrastructure imports, `src/infrastructure/` no Next.js, agents/tools/orchestrator/`src/app/api/**` never importing repositories directly, zero DB packages in Phase 1).
+5. Explicitly append any newly owned code/test/config files to `package.json` `format:check` allowlist (never use broad Prettier globs over docs).
 6. Do not commit or push without separate explicit Product Owner authorization.
 
 ---
 
 ## 6. Next Session Resume Steps
 
-1. Review `WP_1B_IMPLEMENTATION_COMPLETION_REPORT.md` and obtain Product Owner acceptance of `WP-1B`.
-2. Request explicit authorization to plan and implement `WP-1C` (`TaskService`, `ConversationService`, `ConfirmationService`).
+1. Review [PHASE_1_FINAL_ACCEPTANCE_AND_CLOSURE_REPORT.md](file:///Users/apple/Documents/Projects/TO-DO_Agent/PHASE_1_FINAL_ACCEPTANCE_AND_CLOSURE_REPORT.md) (Phase 1 uses in-memory persistence and mock AI; not production-ready).
+2. Decide `OD-010` timing (live LLM provider/model integration) and request explicit Product Owner authorization before planning **Phase 2 — Database Development** (`OD-019`–`OD-024`, PostgreSQL/Drizzle repositories replacing in-memory doubles).
