@@ -1,7 +1,7 @@
 # Requirements Traceability Matrix (RTM) — TO-DO
 
 **Prepared by:** Principal Software Architect & Technical Lead  
-**Date:** 2026-12-15  
+**Date:** 2026-12-16 (`WP-1B` Revision 11)  
 **Baseline Sources:** `docs/PRD.md`, `docs/SRS.md`, `docs/MULTI_AGENT_ARCHITECTURE.md`, `docs/AGENT_TOOL_CATALOGUE.md`, `docs/API_SPECIFICATION.md`, `docs/DATABASE_DESIGN.md`, `docs/TESTING_STRATEGY.md`, `docs/IMPLEMENTATION_ROADMAP.md`  
 **Scope Alignment:** Reflects approved `OD-001` (Phase 1 = P0 Core Backend + Multi-Agent & Streaming Foundation; P1 business capabilities deferred).
 
@@ -11,7 +11,7 @@
 
 - **Phase 1 Work Packages** (from `PHASE_1_READINESS_REPORT.md`):
   - `WP-1A`: Scaffolding, strict TS, Vitest, ESLint import boundaries, structured logger, env name validation, error envelopes.
-  - `WP-1B`: Domain contracts (Zod/TS), `IdentityResolver` (`OD-006`), repository interfaces & in-memory doubles.
+  - `WP-1B`: Pure TypeScript domain contracts & invariants (`src/domain/`), `IdentityResolver` (`OD-006`), repository interfaces & in-memory doubles (Zod input/boundary schemas live separately in `src/validation/` per `WP-1A` import boundaries).
   - `WP-1C`: Shared application services (`TaskService`, `ConversationService`, `ConfirmationService`).
   - `WP-1D`: Model Factory (mock model, `OD-009`), Main Orchestrator, Agent Registry (8 roles), Permission Manager, Tool Registry & Execution Engine, Core Tools, 3-layer Vercel AI SDK streaming.
   - `WP-1E`: Next.js `/api/*` route handlers + comprehensive Phase 1 verification test suite.
@@ -30,12 +30,12 @@
 | `FR-TASK-002` | P0 | Add/edit task description | `TaskService.create/update`, `createTask`/`updateTask`, `PATCH /api/tasks/:id` | WP-1B, 1C, 1D, 1E | Unit, API Contract | Yes (`SRS.md` §3.1) |
 | `FR-TASK-003` | P0 | Update tasks | `TaskService.update`, `updateTask`, `PATCH /api/tasks/:taskId` | WP-1B, 1C, 1D, 1E | Unit, API Contract, Tool | Yes (`SRS.md` §3.1) |
 | `FR-TASK-004` | P0 | Complete & reopen tasks (`OD-002` status transitions) | `TaskService.complete/reopen`, `completeTask`, `POST /complete`, `POST /reopen` | WP-1B, 1C, 1D, 1E | Unit (state transitions), API, Tool | Yes (`SRS.md` §3.1) |
-| `FR-TASK-005` | P0 | Authorized deletion (soft-delete Trash, restore, separate purge per `OD-003`) | `TaskService.softDelete/restore/purge`, `deleteTask`->Confirmation, `DELETE /api/tasks/:id` | WP-1B, 1C, 1D, 1E | Unit, API, Tool Safety, Confirmation Replay | Yes (`SRS.md` §3.1) |
+| `FR-TASK-005` | P0 | Authorized deletion (soft-delete Trash, restore, separate confirmation-protected purge per `OD-003`) | `TaskRepository.softDelete/restore/purge` (`PurgeAuthorization`), `TaskService`, `deleteTask`->Confirmation, `DELETE /api/tasks/:id` | WP-1B, 1C, 1D, 1E | Unit, Repo Purge Guard, API, Tool Safety, Confirmation Replay | Yes (`SRS.md` §3.1) |
 | `FR-TASK-006` | P0 | Get task by ID with ownership check | `TaskService.getById`, `getTaskById`, `GET /api/tasks/:taskId` | WP-1B, 1C, 1D, 1E | Unit, API, Two-Owner Isolation | Yes (`SRS.md` §3.1) |
-| `FR-TASK-007` | P0 | List tasks with filters & sorting | `TaskService.list`, `getAllTasks`, `getPendingTasks`, `GET /api/tasks` | WP-1B, 1C, 1D, 1E | Unit, API (allowlist/pagination), Tool | Yes (`SRS.md` §3.1) |
+| `FR-TASK-007` | P0 | List tasks with filters & sorting | `TaskRepository.list` (snapshot-isolated MVCC scans + `PredicateWatch` phantom guard per `WP_1B_IMPLEMENTATION_PLAN.md` §10.2, §11.3), `TaskService.list`, `getAllTasks`, `getPendingTasks`, `GET /api/tasks` | WP-1B, 1C, 1D, 1E | Unit, Collection-Scan, Commit-Conflict & Pagination Consistency (`C14-T01`–`C14-T05`, strengthened `C14-T02`), API (allowlist/pagination), Tool | Yes (`SRS.md` §3.1) |
 | `FR-TASK-008` | P0 | Due dates and overdue state | `TaskService` date/overdue logic, `dueAt` (`timestamptz`), timezone helpers | WP-1B, 1C, 1D, 1E | Unit (timezone & boundary), API | Yes (`SRS.md` §3.1) |
-| `FR-TASK-009` | P0 | Priorities `LOW`, `MEDIUM` (default), `HIGH`, `URGENT` (`OD-004`) | `Task` Zod schema, `TaskService`, Priority enum | WP-1B, 1C, 1D, 1E | Unit (enum/default validation), API | Yes (`SRS.md` §3.1) |
-| `FR-TASK-010` | P0 | Server-resolved owner scoping on all reads/writes (`OD-006`) | `IdentityResolver`, `TaskRepository`, `TaskService`, API routes | WP-1B, 1C, 1E | Two-Owner Isolation (Unit/API/Tool) | Yes (`SRS.md` §3.1) |
+| `FR-TASK-009` | P0 | Priorities `LOW`, `MEDIUM` (default), `HIGH`, `URGENT` (`OD-004`) | Pure TS `TaskPriority` enum/default (`src/domain/task.ts`, `WP-1B`), Zod validation schema (`src/validation/`, `WP-1C`/`1E`), `TaskService` | WP-1B, 1C, 1D, 1E | Unit (domain enum/default & `src/validation/` Zod), API | Yes (`SRS.md` §3.1) |
+| `FR-TASK-010` | P0 | Server-resolved owner scoping on all reads/writes (`OD-006`) | `IdentityResolver` interface (`src/domain/identity.ts`), `FailClosedIdentityResolver` (`src/infrastructure/identity-resolver.ts`), `TaskRepository`, `TaskService`, API routes | WP-1B, 1C, 1E | Fail-Closed Identity Unit, Two-Owner Isolation (Repo/API/Tool) | Yes (`SRS.md` §3.1) |
 
 ### 2.2 Navigation & Views (`SRS.md` §3.2)
 
@@ -51,12 +51,12 @@
 | Req ID | Priority | Summary | Architecture / Design Component | Phase / Gap | Verification Test Layer(s) | Acceptance Criteria in SRS? |
 |---|---|---|---|---|---|---|
 | `FR-PROJ-001` | P1 | Create, view, update, archive projects | `ProjectService`, `/api/projects*`, `createProject`/`updateProject`/`getProjects`/`archiveProject` | Deferred P1 (`OD-001`, `OD-011`) | Unit, API, Tool (when P1 scoped) | **Missing in SRS** |
-| `FR-PROJ-002` | P1 | Organize tasks into projects | `Task.projectId` FK, project filter | Deferred P1 (`OD-001`) | Unit, API, DB FK Isolation | **Missing in SRS** |
+| `FR-PROJ-002` | P1 | Organize tasks into projects | Nullable `Task.projectId` slot (`OD-WP1B-01`); full `Project` entity/FK/filter deferred | Structural `ProjectId` slot (`OD-WP1B-01`); full `Project` Deferred P1 (`OD-001`) | Unit (nullable slot), API/DB Deferred | **Missing in SRS** |
 | `FR-ORG-001` | P1 | Categories and tags | `/api/categories*`, `/api/tags*`; **Gap: zero Tag tools in `AGENT_TOOL_CATALOGUE.md`** | Deferred P1 (`OD-001`, `OD-014`) | Unit, API, DB | **Missing in SRS** |
 | `FR-ORG-002` | P1 | Search/filter tasks & projects by metadata | `searchTasks`, `searchProjects`, `/api/search/*` | Deferred P1 (`OD-001`) | Unit, API | **Missing in SRS** |
-| `FR-SUB-001` | P1 | Subtasks associated with parent task (`OD-005` `parentTaskId`) | `Task.parentTaskId` self-FK (`OD-005`), `/api/tasks/:id/subtasks` | Structural key locked (`OD-005`); endpoints/tools Deferred P1 (`OD-001`) | Unit, API, DB Self-FK Isolation | **Missing in SRS** |
+| `FR-SUB-001` | P1 | Subtasks associated with parent task (`OD-005` `parentTaskId`) | `Task.parentTaskId` self-FK (`OD-005`) + immediate self-parent/same-owner check (`OD-WP1B-02`); `/api/tasks/:id/subtasks` deferred | Structural key & immediate checks (`WP-1B`); endpoints/tools/advanced hierarchy Deferred P1 (`OD-001`, `OD-022`) | Unit, Repo Same-Owner, DB Self-FK Isolation (Phase 2) | **Missing in SRS** |
 | `FR-SUB-002` | P1 | Checklist items & completion state | `ChecklistService`, `/api/tasks/:id/checklist`, `createChecklist`/`updateChecklistItem` | Deferred P1 (`OD-001`) | Unit, API | **Missing in SRS** |
-| `FR-SUB-003` | P1 | Parent-child ownership & lifecycle integrity | Repository owner checks + cascade/reparent rules (`OD-022`) | Deferred P1 (`OD-001`) + Phase 2 | Isolation & Cascade Integration | **Missing in SRS** |
+| `FR-SUB-003` | P1 | Parent-child ownership & lifecycle integrity | Immediate self-parent & same-owner checks (`OD-WP1B-02`); multi-level cycle/cascade/reparent rules (`OD-022`) | Immediate checks (`WP-1B`); advanced hierarchy Deferred P1 (`OD-001`) + Phase 2 | Repo Same-Owner (`WP-1B`), Isolation & Cascade Integration | **Missing in SRS** |
 
 ### 2.4 Scheduling, Reminders, Recurring Tasks (`SRS.md` §3.5)
 
@@ -93,14 +93,14 @@
 |---|---|---|---|---|---|---|
 | `FR-AGENT-001` | P0 | Accept chat request & stream LLM response | `POST /api/chat`, Orchestrator, Model Factory, Vercel AI SDK (`OD-009`) | WP-1D, 1E | API Contract, Streaming | **Missing in SRS** |
 | `FR-AGENT-002` | P0 | Select only registered tools in permission context | Agent Registry, Tool Registry, Permission Manager | WP-1D | Unit (Permissions), Agent/Tool, Security Escalation | **Missing in SRS** |
-| `FR-AGENT-003` | P0 | Validate tool arguments with Zod before execution | Tool Execution Engine + Zod tool schemas (`OD-007`) | WP-1D | Unit (Zod), Agent/Tool | **Missing in SRS** |
+| `FR-AGENT-003` | P0 | Validate tool arguments with Zod before execution | Tool Execution Engine + Zod tool/input schemas in `src/validation/` & `src/agent/tools/` (`OD-007`; `src/domain/` & `src/repositories/` remain Zod-free) | WP-1D | Unit (Zod), Agent/Tool | **Missing in SRS** |
 | `FR-AGENT-004` | P0 | Tools call application services, never repositories | ESLint import boundaries (`OD-007`) + Tool Execution Engine | WP-1A, 1D | Static Import-Boundary Check, Agent/Tool | **Missing in SRS** |
 | `FR-AGENT-005` | P0 | Tools use server-resolved identity injected by server | `IdentityResolver` (`OD-006`) -> `TrustedToolContext` (no `userId` in tool Zod schemas) | WP-1B, 1D | Unit (Schema inspection), Two-Owner Tool Isolation | **Missing in SRS** |
 | `FR-AGENT-006` | P0 | Bounded multi-step tool execution (`OD-008`: 8 steps) | Orchestrator step/delegation/timeout limits (`OD-008`, `OD-009`) | WP-1D | Multi-Agent Orchestration, Limit/Cycle Tests | **Missing in SRS** |
 | `FR-AGENT-007` | P0 | Communicate tool failures honestly | `ToolFailure` envelope -> Orchestrator -> Agent prompt/stream rules | WP-1D | Agent Honesty & Failure Tests | **Missing in SRS** |
 | `FR-AGENT-008` | P0 | Configurable LLM provider/model | Provider-agnostic Model Factory (`OD-009`); **live selection blocked on `OD-010`** | WP-1D (factory + mock) | Unit (Factory config); Live smoke blocked on `OD-010` | **Missing in SRS** |
 | `FR-AGENT-009` | P0 | Display tool execution status & summaries | Tool lifecycle stream events (`tool.started/completed/failed`) + Phase 3 UI cards | WP-1D (events) + Phase 3 | Streaming Tests (Phase 1), Component Tests (Phase 3) | **Missing in SRS** |
-| `FR-AGENT-010` | P0 | Destructive actions require server-enforced confirmation | `deleteTask` -> `ConfirmationService` (`OD-003`, `OD-008`: 10-min expiry) -> `/api/confirmations/:id/confirm` | WP-1C, 1D, 1E | Confirmation Replay/Expiry/Tamper/Ownership Tests | **Missing in SRS** |
+| `FR-AGENT-010` | P0 | Destructive actions require server-enforced confirmation | `deleteTask` -> `ConfirmationService` (`OD-003`, `OD-008`: 10-min expiry) -> `UnitOfWork` atomic `consumeAndConfirm` + mutation rollback & persisted `EXPIRED` (`C-7`) -> `/api/confirmations/:id/confirm` | WP-1B, 1C, 1D, 1E | Confirmation Atomicity/Replay/Persisted Expiry/Tamper/Ownership Tests | **Missing in SRS** |
 | `FR-AGENT-011` | P0 | Stop/cancel in-progress generation | `AbortSignal` propagation across `/api/chat`, Orchestrator, AI SDK stream | WP-1D, 1E | Streaming Cancellation Tests | **Missing in SRS** |
 | `FR-AGENT-012` | P0 | Safe, understandable errors on model/provider failure | Error envelope mapper (`MODEL_UNAVAILABLE`, `INTERNAL`), safe logging | WP-1A, 1D, 1E | Unit, API Error Mapping, Streaming Error Tests | **Missing in SRS** |
 
@@ -136,12 +136,12 @@
 
 | Req ID | Summary | Architecture / Enforcement Mechanism | Target Phase(s) | Verification Test / Gate |
 |---|---|---|---|---|
-| `NFR-SEC-001` | Server-side ownership & authorization on every data access | `IdentityResolver` (`OD-006`), Service/Repository owner scoping, Phase 2 RLS (`OD-023`) | Phase 1, 2, 4, 5 | Isolation tests at Service, API, Tool, DB |
+| `NFR-SEC-001` | Server-side ownership & authorization on every data access | `FailClosedIdentityResolver` (`OD-006`, server-injected priority, disabled dev headers, trusted test-only overrides), Repository/Service owner scoping, confirmation-protected `purge`, Phase 2 RLS (`OD-023`) | Phase 1, 2, 4, 5 | Fail-closed, Forged-Identity & Isolation tests at Repo, Service, API, Tool, DB |
 | `NFR-SEC-002` | Never expose API keys or server secrets | Env-name-only config validator, safe error/log redaction | All Phases | Secret leakage scan, error/log review |
-| `NFR-SEC-003` | Validate all external inputs and tool arguments | Zod schemas on API routes and tools (`OD-007`) | Phase 1+ | Unit (Zod), API validation, Security injection tests |
-| `NFR-SEC-004` | Explicit server confirmation for destructive actions | `ConfirmationService` + `PendingAction` (10m expiry per `OD-008`) | Phase 1, 2, 3, 4 | Confirmation replay/expiry/tamper/E2E tests |
-| `NFR-REL-001` | Atomic transactions for multi-step state changes | Repository transaction boundary (Phase 1 double -> Phase 2 Drizzle tx) | Phase 1, 2 | Confirmation & multi-record transaction tests |
-| `NFR-REL-002` | Idempotency for safe retries | `clientRequestId` / idempotency policy (`OD-017`) + single-use confirmations | Phase 1, 2 | Reconnect, retry, confirmation replay tests |
+| `NFR-SEC-003` | Validate all external inputs and tool arguments | Zod schemas in `src/validation/` for API routes and tools (`OD-007`); pure TS domain invariants in `src/domain/` | Phase 1+ | Unit (Zod in `src/validation/`), API validation, Security injection tests |
+| `NFR-SEC-004` | Explicit server confirmation for destructive actions | `ConfirmationService` + `PendingAction` (10m expiry per `OD-008`, persisted `EXPIRED`, atomic confirm+mutation rollback) + `TASK_PURGE` confirmation guard | Phase 1, 2, 3, 4 | Confirmation atomicity/replay/persisted-expiry/tamper/purge/E2E tests |
+| `NFR-REL-001` | Atomic transactions for multi-step state changes | `UnitOfWork` / `InMemoryUnitOfWork` (`WP_1B_IMPLEMENTATION_PLAN.md` Rev 11 §10.1–10.2, §11.1–11.4, §17.1: serialized FIFO `txMutex`, hierarchical `TransactionFrame` `"ACTIVE" -> "CLOSING" -> "CLOSED"`, `C-9`/`C-10` per-frame settlement, `C-11` Option C delta overlays, `C-12` multi-level ancestor conflict/read-set propagation, `C-13` commit-time visibility `committedSeq`/`localCommitSeq` + inherited `ancestorCutoffs` separation from private `localOpSeq`, `C-14` MVCC snapshot collection scans + `PredicateWatch` phantom detection, `C-15` exception-safe `try/finally` rollback, guaranteed `"CLOSED"` transitions for child & root frames, `txMutex` release, parent preservation on child conflict, idempotent cleanup, `C-16` init-guarded `txMutex` release & original-error preservation, `C-17` reachable two-phase cleanup policy distinguishing pre-commit settlement errors from non-throwing `finally` abort/GC cleanup, `C-18` nested `commitNested` retaining parent `txMutex` until `commitRoot` exits and distinguishing pre-commit settlement, rollback cleanup, post-commit history-pruning, and error-unwinding history-pruning outcomes) -> Phase 2 Drizzle tx | Phase 1, 2 | Concurrency, escaped-context, nested-frame/unfinished-op settlement (`C-9`/`C-10`), nested savepoint isolation (`C-11`), multi-level ancestor conflict & stable read tests (`C12-T01`–`C12-T07`), commit-visibility vs. write-allocation tests (`C13-T01`–`C13-T05`), collection-scan phantom, commit-conflict & pagination tests (`C14-T01`–`C14-T05`, strengthened `C14-T02`), commit-validation rollback, lifecycle closure & mutex release tests (`C15-T01`–`C15-T06`), init-mutex, non-masking cleanup/prune, nested mutex retention, 5-case recovery/post-commit GC & unconstructed-frame tests (`C16-T01`–`C16-T05`), confirmation transaction tests |
+| `NFR-REL-002` | Idempotency for safe retries | `clientRequestId` / idempotency policy (`OD-017`) + single-use confirmations with safe pre-commit rollback retry (`C-7`) | Phase 1, 2 | Reconnect, retry-after-rollback, confirmation replay tests |
 | `NFR-PERF-001` | Responsive ordinary task APIs (numeric targets `OD-028` open) | Indexed queries (Phase 2), bounded pagination (Phase 1) | Phase 1, 2, 4 | Phase 4 performance tests once `OD-028` set |
 | `NFR-STREAM-001` | Prompt first stream event & progressive rendering | Vercel AI SDK streaming (`OD-009`), decoupled animations | Phase 1, 3, 4 | Streaming latency & UI responsiveness tests |
 | `NFR-COST-001` | Bound agent steps, history, tokens, duration | Configurable limits (`OD-008`: 8 steps, 30 msgs) + token/timeout bounds | Phase 1, 4 | Orchestrator limit tests, cost evals |
@@ -160,7 +160,7 @@ The following items appear in approved specification documents (`PRD.md`, `SRS.m
 
 | Gap ID | Capability | Source Location | Phase Assignment & Current Status |
 |---|---|---|---|
-| `GAP-RTM-01` | **Trash & Restore + Permanent Purge** | `PRD.md` §6.1; `SRS.md` §3.1 prose; `OD-003` | **Phase 1 P0** (`OD-003` defines `FR-TASK-005` deletion semantics). Needs explicit API route (`/restore`, `/trash`, purge policy) in Phase 1 WP-1E. |
+| `GAP-RTM-01` | **Trash & Restore + Permanent Purge** | `PRD.md` §6.1; `SRS.md` §3.1 prose; `OD-003` | **Phase 1 P0** (`OD-003` defines `FR-TASK-005` deletion semantics; `WP-1B` restricts `purge` to Trash-only tasks with verified `TASK_PURGE` confirmation proof). Needs explicit API route (`/restore`, `/trash`, purge policy) in Phase 1 WP-1E. |
 | `GAP-RTM-02` | **Completed-Task History** | `PRD.md` §6.1; `SRS.md` §3.1 prose | **Phase 1 P0** via `FR-VIEW-001` ("Completed Tasks" view) & `FR-TASK-007` filtering by `status = COMPLETED`. |
 | `GAP-RTM-03` | **Confirmation Confirm / Cancel Endpoints** | `API_SPECIFICATION.md` §3.7; `MULTI_AGENT_ARCHITECTURE.md` §10 | **Phase 1 P0** (implements `FR-AGENT-010`, `NFR-SEC-004`). Lacks standalone `FR-CONF-*` IDs in `SRS.md` and explicit SRS acceptance criteria. |
 | `GAP-RTM-04` | **Health & Readiness Endpoints (`/api/health`, `/api/ready`)** | `API_SPECIFICATION.md` §3.1 | **Phase 1 P0** (`WP-1E`). Lacks an `FR-*` ID in `SRS.md`; whether `/ready` is separate remains open (`OD-017`). |
