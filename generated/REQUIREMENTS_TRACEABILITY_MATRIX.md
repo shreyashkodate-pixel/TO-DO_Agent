@@ -1,7 +1,7 @@
 # Requirements Traceability Matrix (RTM) — TO-DO
 
 **Prepared by:** Principal Software Architect & Technical Lead  
-**Date:** 2026-12-16 (`WP-1C` Implementation — `OD-WP1C-01` & `OD-WP1C-02` Approved)  
+**Date:** 2026-12-16 (`WP-1D` Authorized — `OD-013` Option A, `OD-WP1D-01`, `OD-WP1D-02`)  
 **Baseline Sources:** `docs/PRD.md`, `docs/SRS.md`, `docs/MULTI_AGENT_ARCHITECTURE.md`, `docs/AGENT_TOOL_CATALOGUE.md`, `docs/API_SPECIFICATION.md`, `docs/DATABASE_DESIGN.md`, `docs/TESTING_STRATEGY.md`, `docs/IMPLEMENTATION_ROADMAP.md`  
 **Scope Alignment:** Reflects approved `OD-001` (Phase 1 = P0 Core Backend + Multi-Agent & Streaming Foundation; P1 business capabilities deferred).
 
@@ -164,6 +164,6 @@ The following items appear in approved specification documents (`PRD.md`, `SRS.m
 | `GAP-RTM-02` | **Completed-Task History** | `PRD.md` §6.1; `SRS.md` §3.1 prose | **Phase 1 P0** via `FR-VIEW-001` ("Completed Tasks" view) & `FR-TASK-007` filtering by `status = COMPLETED`. |
 | `GAP-RTM-03` | **Confirmation Confirm / Cancel Endpoints** | `API_SPECIFICATION.md` §3.7; `MULTI_AGENT_ARCHITECTURE.md` §10 | **Phase 1 P0** (implements `FR-AGENT-010`, `NFR-SEC-004`). Lacks standalone `FR-CONF-*` IDs in `SRS.md` and explicit SRS acceptance criteria. |
 | `GAP-RTM-04` | **Health & Readiness Endpoints (`/api/health`, `/api/ready`)** | `API_SPECIFICATION.md` §3.1 | **Phase 1 P0** (`WP-1E`). Lacks an `FR-*` ID in `SRS.md`; whether `/ready` is separate remains open (`OD-017`). |
-| `GAP-RTM-05` | **Initial 7 Foundation Tools** (`createTask`, `getAllTasks`, `getTaskById`, `updateTask`, `deleteTask`, `completeTask`, `getPendingTasks`) | `SRS.md` §3.9; `AGENT_TOOL_CATALOGUE.md` §4 | **Phase 1 P0** (`WP-1D`).Note: `completeTask` vs `reopenTask` and `restoreTask` tool coverage should align with `FR-TASK-004` and `OD-003`. |
+| `GAP-RTM-05` | **Initial 7 Foundation Tools + Approved P0 Helpers** (`createTask`, `getAllTasks`, `getTaskById`, `updateTask`, `deleteTask`, `completeTask`, `getPendingTasks`, `reopenTask`, `restoreTask`, `updateTaskPriority`) | `SRS.md` §3.9; `AGENT_TOOL_CATALOGUE.md` §4; `OD-013` Option A; `OD-WP1D-02` | **Phase 1 P0 (`WP-1D` Approved 2026-12-16):** `reopenTask` & `restoreTask` added for Task Agent alongside initial 7 tools (`FR-TASK-004`, `OD-003`); `updateTaskPriority` (`priority` + optional `expectedVersion` only) exclusively for Priority Agent (`OD-013`); `deleteTask` returns `ToolSuccess<{ status: "confirmation_required", ... }>` (`CR-04`). |
 | `GAP-RTM-06` | **8 Specialized Agents Beyond Task Agent** (Planning, Priority, Reminder, Productivity, Habit, Research, Memory) | `PRD.md` §6.6; `MULTI_AGENT_ARCHITECTURE.md` §4; `OD-001`, `OD-009` | **Phase 1 Framework P0** (`WP-1D` registers all 8 roles, routing, least-privilege permissions, and boundaries). P1 domain tools/services remain deferred per `OD-001`. |
 | `GAP-RTM-07` | **Missing SRS Acceptance Criteria (`FR-VIEW-*` to `FR-VOICE-*`, `NFR-*`)** | `SRS.md` §3.2–3.12, §4 | Documented gap: SRS only lists acceptance evidence for `FR-TASK-001`–`010`. Acceptance criteria should be verified during Phase 1 API/test plan review without altering approved PRD/SRS scope. |
