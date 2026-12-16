@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  wp1a-checks:
+    name: Backend Foundation Checks
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24.19.0
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24.19.0"
+
+      - name: Install exact npm 11.17.0
+        run: npm install -g npm@11.17.0
+
+      - name: Verify exact Node.js and npm versions
+        run: |
+          NODE_VER="$(node -v)"
+          NPM_VER="$(npm -v)"
+          echo "Detected Node.js: ${NODE_VER}"
+          echo "Detected npm: ${NPM_VER}"
+          if [ "${NODE_VER}" != "v24.19.0" ]; then
+            echo "ERROR: Expected Node.js v24.19.0, got ${NODE_VER}"
+            exit 1
+          fi
+          if [ "${NPM_VER}" != "11.17.0" ]; then
+            echo "ERROR: Expected npm 11.17.0, got ${NPM_VER}"
+            exit 1
+          fi
+
+      - name: Install dependencies cleanly
+        run: npm ci
+
+      - name: Run static checks and offline unit tests
+        run: npm run check
