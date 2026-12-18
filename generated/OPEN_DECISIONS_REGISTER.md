@@ -1,15 +1,15 @@
-# Open Decisions Register — TO-DO
+# Open Decisions Register — Karya
 
 **Prepared by:** Principal Software Architect & Technical Lead  
-**Last Updated:** 2026-12-16 (`WP-2A` Accepted — `OD-019`–`OD-024` Option A & `C-WP2A-02` Approved by Product Owner)  
-**Rule:** Only decisions explicitly approved by the Product Owner are marked `APPROVED`. All remaining decisions remain `OPEN` and must not be silently resolved.
+**Last Updated:** 2026-12-17 (`Phase 3` Final Acceptance Documentation Reconciliation — `Phase 3A`–`3F` + Remediation Complete; `OD-025`/`OD-026`/`OD-027` **`APPROVED`**; PO Visual/Functional Review & Formal Phase 3 Acceptance **`PENDING`**; Phase 4 **`NOT AUTHORIZED`**; `OD-010`–`012`, `OD-014`–`016`, `OD-018`, `OD-028`–`031` Remain `OPEN`)  
+**Rule:** Only decisions formally approved via explicit sign-off are marked `APPROVED`. Individual conversational choices (`CF-01`–`CF-08`, `OD-027`) are recorded as reconciled directions awaiting formal `OD-025`/`OD-026`/`OD-027` package closure, and must not bypass the Entry-Gate approval block.
 
 ---
 
 ## Summary Status
 
-- **Approved Decisions:** `OD-001` through `OD-009` (**9 Phase 0 decisions**, `2026-12-15`) + `OD-WP1B-01` & `OD-WP1B-02` (**2 `WP-1B` decisions**, `2026-12-15`) + `OD-WP1C-01` & `OD-WP1C-02` (**2 `WP-1C` decisions**, `2026-12-16`) + `OD-WP1D-01`, `OD-WP1D-02`, and `OD-013` Phase 1 Priority Option A (`2026-12-16`) + `OD-017` (`OD-017-01`–`05`, `2026-12-16`) + `OD-019` through `OD-024` (**6 Phase 2 `WP-2A` Option A decisions + `C-WP2A-02`**, `2026-12-16`) = **22 approved decisions + 1 partially approved (`OD-013`: Priority Option A approved, P1 Goal ownership remains `OPEN`)**
-- **Open Decisions:** `OD-010`–`OD-012`, `OD-013` (P1 Goal sub-item), `OD-014`–`OD-016`, `OD-018`, and `OD-025`–`OD-031` (**14 fully `OPEN` + `OD-013` P1 Goal sub-item `OPEN`**; `OD-010`, `OD-012`, `OD-014`–`OD-016`, `OD-018` remain `OPEN` with mock/stub/v1-default behavior in Phase 1/2)
+- **Approved Decisions:** `OD-001` through `OD-009` (**9 Phase 0 decisions**, `2026-12-15`) + `OD-WP1B-01` & `OD-WP1B-02` (**2 `WP-1B` decisions**, `2026-12-15`) + `OD-WP1C-01` & `OD-WP1C-02` (**2 `WP-1C` decisions**, `2026-12-16`) + `OD-WP1D-01`, `OD-WP1D-02`, and `OD-013` Phase 1 Priority Option A (`2026-12-16`) + `OD-017` (`OD-017-01`–`05`, `2026-12-16`) + `OD-019` through `OD-024` (**6 Phase 2 `WP-2A` Option A decisions + `C-WP2A-02`**, `2026-12-16`) + `OD-025`, `OD-026`, `OD-027`, `CF-01`–`CF-08`, and `EXEC-01`–`EXEC-03` (**Phase 3 Master Authorization**, `2026-12-17`) = **25 approved decisions + 1 partially approved (`OD-013`: Priority Option A approved, P1 Goal ownership remains `OPEN`)**
+- **Open Decisions:** `OD-010`–`OD-012`, `OD-013` (P1 Goal sub-item), `OD-014`–`OD-016`, `OD-018`, and `OD-028`–`OD-031` (**11 fully `OPEN` + `OD-013` P1 Goal sub-item `OPEN`**; `OD-010`, `OD-012`, `OD-014`–`OD-016`, `OD-018` remain `OPEN` with mock/stub/v1-default behavior)
 
 ---
 
@@ -62,7 +62,7 @@
 
 | ID | Decision Topic | Source Document(s) | Options / Candidate Defaults | Impact if Unresolved | Owner | Required By |
 |---|---|---|---|---|---|---|
-| **OD-010** | **LLM Provider & Model Selection** | `PRD.md` §9, §14; `SRS.md` `FR-AGENT-008`; `IMPLEMENTATION_ROADMAP.md` §4 | Provider/model explicitly **OPEN** (do not assume Gemini). Phase 1 builds the provider-agnostic factory with a deterministic mock model; a concrete provider/model must be approved before live LLM integration and Phase 1 final exit. | **Blocks live LLM integration and Phase 1 exit sign-off**, though mocked/deterministic Phase 1 backend work can proceed under `OD-009`. | Product Owner | Phase 1 Exit (before live provider integration) |
+| **OD-010** | **LLM Provider & Model Selection** | `PRD.md` §9, §14; `SRS.md` `FR-AGENT-008`; `IMPLEMENTATION_ROADMAP.md` §4 | **Approved (`2026-12-17`):** **Google Gemini** (`@ai-sdk/google` + `@google/genai`, default `gemini-3.5-flash-lite` for chat/orchestration and `gemini-3.1-flash-tts-preview` for neural TTS via `/api/voice/tts`), while preserving `AI_MODE=mock` for deterministic offline CI tests (`NFR-TEST-001`). | **APPROVED** | Product Owner | `2026-12-17` |
 | **OD-011** | **Bulk Operations & Confirmation Policy** | `AGENT_TOOL_CATALOGUE.md` §4.4, §4.6, §7; `API_SPECIFICATION.md` §3.2; `SRS.md` `FR-VIEW-004` | Decide which bulk/high-impact mutations (bulk update, bulk complete, bulk reschedule, `archiveProject`) require pending confirmation vs explicit preview/undo. | Blocks P1 bulk mutation and project archive safety rules (deferred from Phase 1 Core per `OD-001`). | Product Owner | Deferred P1 Backend |
 | **OD-012** | **Planning Agent Auto-Reschedule Policy** | `MULTI_AGENT_ARCHITECTURE.md` §4.3 | Conservative default proposed: propose schedule changes and require confirmation for bulk/high-impact rescheduling vs direct single-task scheduling. | Blocks Planning Agent write-tool execution policy when scheduling mutations are enabled. | Product Owner | Phase 1 (if Planning Agent mutates) / Deferred P1 |
 | **OD-013** | **Goal Ownership & Priority Tool Scoping** | `AGENT_TOOL_CATALOGUE.md` §4.4, §5.8, §6 | **Phase 1 Priority Write (`APPROVED` 2026-12-16 — Option A):** Dedicated `updateTaskPriority` tool (`priority` in `LOW`/`MEDIUM`/`HIGH`/`URGENT` + optional `expectedVersion` only; exclusive to Priority Agent; never exposes general `updateTask`).<br>**P1 Goal Write Ownership (`OPEN`):** Habit Agent vs Planning Agent remains **OPEN** and deferred to P1 (`OD-001`). | Priority Agent scoped write **APPROVED (`WP-1D`)**; Goal ownership remains **OPEN (Deferred P1)**. | Product Owner + Tech Lead | Priority: **APPROVED (`WP-1D`)** / Goals: Deferred P1 |
@@ -87,13 +87,29 @@
 
 ---
 
-## 4. Phase 3 Decisions (Frontend, Design & UX)
+## 4. Phase 3 Decisions (Frontend, Design & UX — **Formally `APPROVED` `2026-12-17`**)
 
-| ID | Decision Topic | Source Document(s) | Options / Candidate Defaults | Impact if Unresolved | Owner | Required By |
+| ID | Decision Topic | Source Document(s) | Approved Resolution & Constraints | Status | Owner | Approved Date |
 |---|---|---|---|---|---|---|
-| **OD-025** | **Design References, Design Tokens & Final Screen Flows** | `PRD.md` §6.2, §8, §14; `IMPLEMENTATION_ROADMAP.md` §1, §3.10, §6 | Approve typography, color palette, spacing/radius tokens, screen hierarchy, mobile/tablet/desktop layouts, and macOS-Dock expansion specifications. **Design preparation may run earlier, but Phase 3 coding is strictly blocked until approved.** | Hard gate blocking Phase 3 Frontend start. | Product Owner / Designer | Pre-Phase 3 |
-| **OD-026** | **Sound & Haptics Default Settings & Asset Design** | `PRD.md` §8.6 | Confirm default off/quiet state, exact synthesized/audio tones, and toggle persistence (local vs server). | Needed before Phase 3 sound/haptics implementation. | Product Owner | Phase 3 |
-| **OD-027** | **Supported Browser/Device Matrix & Accessibility Target** | `TESTING_STRATEGY.md` §10 | Define target browsers/OS versions and WCAG level (e.g., WCAG 2.1/2.2 AA). | Needed for Phase 3 QA sign-off. | Product Owner + Tech Lead | Phase 3 |
+| **OD-025** | **Design References, Design Tokens & Final Screen Flows** | `PRD.md` §6.2, §8, §14; `MASTER_DESIGN_SYSTEM_V2.md` (`2.1.0-draft`); `FRONTEND_EXPERIENCE_SPECIFICATION.md` (`1.1.0-draft`); `ANIMATION_AND_MOTION_SPECIFICATION.md` (`1.1.0-draft`); `OD-025_DESIGN_APPROVAL_CHECKLIST.md` (`1.2.0`) | **Approved:** **Karya** (`CF-01`), pastel sRGB Morning/Afternoon/Evening/Night palettes, adaptive nav/density, Timeline read view (`CF-03`), `SWR` (`CF-02`), scoped `Lenis` (`CF-05`), selective lazy-loaded `Three.js` (`CF-06`), complete Phase 3D voice (`CF-08`), `EXEC-01`–`EXEC-03`. Unapproved tagline must not be introduced. | **`APPROVED`** | Product Owner / Designer | `2026-12-17` |
+| **OD-026** | **Sound & Haptics Default Settings & Asset Design** | `PRD.md` §8.6; `FRONTEND_EXPERIENCE_SPECIFICATION.md` §4 | **Approved (`CF-04`):** **Both OFF by default**, independently configurable via Web Audio synthesized UI SFX + graceful haptic fallback. | **`APPROVED`** | Product Owner | `2026-12-17` |
+| **OD-027** | **Supported Browser/Device Matrix, Performance Budget & Accessibility Target** | `TESTING_STRATEGY.md` §10; `FRONTEND_EXPERIENCE_SPECIFICATION.md` §6; `PHASE_3_PERFORMANCE_REMEDIATION_REPORT.md`; `PHASE_3_BROWSER_COMPATIBILITY_REPORT.md` | **Approved (`2026-12-17`):** **WCAG 2.2 AA** verified (`0` violations across headless Chromium `v1259` `5/5`, WebKit `27.2` `5/5`, Firefox `162.0` `5/5`, `iPhone 14` & `Pixel 7` emulations).<br>**Revised Performance Budget (`APPROVED`, superseding historical `<= 160 KB` total target):** Application + vendor JS `<= 110 KB` gzip (**Measured:** `100.4 KB` on `/`); Total initial route JS `<= 280 KB` gzip (**Measured:** `270.5 KB` on `/`, `270.8 KB` on `/today`); Framework + polyfills separately measured & reported (`170.1 KB` gzip).<br>**Outstanding Physical Verification (Proposed Phase 4 QA Obligations):** Microsoft Edge desktop, Safari desktop GUI, physical iOS devices, and physical Android devices. | **`APPROVED`** *(Physical-device QA proposed for Phase 4)* | Product Owner + Tech Lead | `2026-12-17` |
+
+### 4A. Phase 3 Conflict Reconciliation Register (`CF-01`–`CF-08` — Conversational PO Decisions)
+
+| Conflict ID | Topic | Conversational PO Decision | Reconciliation & Formal Gate Status |
+|---|---|---|---|
+| **`CF-01`** | Official Product Name & Tagline | **Karya** *(previous working name: TO-DO; `"Nudge"` cleanup in Phase 3C; tagline "Turn intention into action." unapproved and **must not be introduced**)* | **Implemented & Verified (`Phase 3A`–`3C`, `EXEC-03`)** |
+| **`CF-02`** | Client Data Fetching | **Use SWR** (`swr@2.5.1`) for fetching, typed responses, `expectedVersion`/`409`, and post-Agentic revalidation | **Implemented & Verified (`Phase 3B`–`3C`)** |
+| **`CF-03`** | Views Scope | **Kanban & Calendar deferred; Timeline read view included** (`Phase 3B`) | **Implemented & Verified (`Phase 3B`)** |
+| **`CF-04`** | Sound & Haptics | **OFF by default**, independently configurable | **Implemented & Verified (`Phase 3E`–`3F`)** |
+| **`CF-05`** | Smooth Scrolling | **Include `Lenis`** (`lenis@1.3.31`) for desktop outer shell only; zero interference with chat/nested/mobile scroll | **Implemented & Verified (`Phase 3E`)** |
+| **`CF-06`** | 3D Elements | **Include selective `Three.js`** (`three@0.187.0`), lazy-loaded, performance-conscious, zero AI-slop/glowing orbs | **Implemented & Verified (`Phase 3E`)** |
+| **`CF-07`** | Dependency Compatibility Audit | **Mandatory pre-install audit** against `react@19.3.1`, `next@16.5.1`, `typescript@6.0.3`, `ai@7.1.5` | **Audited & Verified (`npm ls --all` exit 0)** |
+| **`CF-08`** | Phase 3 Voice Scope | **Complete voice features included in Phase 3 (`Phase 3D`)**; provider-agnostic while `OD-010` `OPEN`; deterministic mock adapters for tests; `SRS.md` preserved unchanged & reconciled via RTM | **Implemented & Mock-Verified (`Phase 3D`; `OD-010` remains `OPEN`)** |
+| **`EXEC-01`** | AI SDK Client Streaming | **Option A:** Retain `ai@7.1.5` and implement typed 3-layer streaming directly (`readUIMessageStream` / `parseJsonEventStream`), avoiding `@ai-sdk/react` pin drift | **Implemented & Verified (`Phase 3C`, `stream-client.test.ts`)** |
+| **`EXEC-02`** | Local Pre-Auth Synthetic Identity | Permitted **exclusively in local development** with automated fail-closed safeguards (`FailClosedIdentityResolver` blocks non-dev/test, `.env.example`/prod remain `disabled`) | **Implemented & Verified (`Phase 3A`)** |
+| **`EXEC-03`** | Branding Cleanup Scope | Replace stale `"Nudge"` label with `"Karya"` in `src/agent/agents/agent-registry.ts` inside approved **Phase 3C** scope | **Implemented & Verified (`Phase 3C`, `agentic-workspace.test.tsx`)** |
 
 ---
 
