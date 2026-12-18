@@ -1,7 +1,9 @@
 import { AgentRegistry, createAgentRegistry } from "@/agent/agents/agent-registry";
 import { createSpecialistRunner, SpecialistRunner } from "@/agent/agents/specialist-runner";
+import { createGeminiProviderAdapter } from "@/agent/models/gemini-provider";
+export { synthesizeGeminiSpeech } from "@/agent/models/gemini-tts";
 import { createModelFactory, type ModelFactory } from "@/agent/models/model-factory";
-import type { MockModelScenario } from "@/agent/models/types";
+import type { MockModelScenario, ProviderModelAdapter } from "@/agent/models/types";
 import { createToolExecutionEngine, ToolExecutionEngine } from "@/agent/tools/execution-engine";
 import { createP0TaskTools, type P0TaskToolsDependencies } from "@/agent/tools/p0-task-tools";
 import { createPermissionManager, PermissionManager } from "@/agent/tools/permission-manager";
@@ -19,7 +21,8 @@ export interface DefaultOrchestratorRuntimeDependencies {
   readonly taskToolsDeps: P0TaskToolsDependencies;
   readonly conversationHistoryPort: ConversationHistoryPort;
   readonly executionTracePort: ExecutionTracePort;
-  readonly env: Pick<AppEnv, "aiMode" | "agentMaxSteps" | "conversationMaxMessages">;
+  readonly env: Pick<AppEnv, "aiMode" | "agentMaxSteps" | "conversationMaxMessages"> &
+    Partial<Pick<AppEnv, "geminiApiKey" | "geminiModel">>;
   readonly clock?: OrchestratorClock;
   readonly logger?: Logger;
   readonly modelFactory?: ModelFactory;
@@ -41,29 +44,46 @@ export interface DefaultOrchestratorRuntime {
 }
 
 /**
- * Composes ModelFactory (AI_MODE=mock), 10 P0 Task tools, 8 specialized agents,
+ * Composes ModelFactory (AI_MODE=mock or AI_MODE=gemini), 10 P0 Task tools, 8 specialized agents,
  * PermissionManager, ToolExecutionEngine, and MainOrchestrator within WP-1D layer boundaries.
  */
 export function createDefaultOrchestratorRuntime(
   deps: DefaultOrchestratorRuntimeDependencies,
 ): DefaultOrchestratorRuntime {
-  if (deps.env.aiMode !== "mock") {
-    throw new ModelUnavailableError(
-      "AI_MODE must be 'mock' while OD-010 (LLM provider/model selection) remains OPEN.",
-    );
+  if (deps.env.aiMode !== "mock" && deps.env.aiMode !== "gemini") {
+    throw new ModelUnavailableError("AI_MODE must be either 'mock' or 'gemini'.");
   }
 
   const clock: OrchestratorClock = deps.clock ?? {
     nowIso: () => new Date().toISOString(),
   };
 
-  const modelFactory =
-    deps.modelFactory ??
-    createModelFactory({
+  let modelFactory: ModelFactory;
+  if (deps.modelFactory) {
+    modelFactory = deps.modelFactory;
+  } else if (deps.env.aiMode === "gemini") {
+    if (!deps.env.geminiApiKey) {
+      throw new ModelUnavailableError("GEMINI_API_KEY is required when AI_MODE is 'gemini'.");
+    }
+    const adapters = new Map<string, ProviderModelAdapter>([
+      ["gemini", createGeminiProviderAdapter(deps.env.geminiApiKey)],
+    ]);
+    modelFactory = createModelFactory({
+      config: {
+        mode: "provider",
+        providerId: "gemini",
+        modelId: deps.env.geminiModel ?? "gemini-3.5-flash-lite",
+        allowLiveProviders: true,
+      },
+      providerAdapters: adapters,
+    });
+  } else {
+    modelFactory = createModelFactory({
       config: { mode: "mock", allowLiveProviders: false },
       scenarios: deps.mockScenarios,
       defaultResponseChunks: deps.defaultResponseChunks,
     });
+  }
 
   const tools = createP0TaskTools(deps.taskToolsDeps);
   const toolRegistry = createToolRegistry(tools);

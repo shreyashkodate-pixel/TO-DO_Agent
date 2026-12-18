@@ -107,7 +107,7 @@ export class DeterministicMockLanguageModel implements LanguageModelV4Contract {
     this.purpose = options.purpose ?? "specialist";
     this.scenarios = options.scenarios ?? [];
     this.defaultResponseChunks = options.defaultResponseChunks ?? [
-      "Ready to help with your P0 tasks using Nudge's offline mock model.",
+      "Ready to help with your P0 tasks using Karya's offline mock model.",
     ];
   }
 

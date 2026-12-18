@@ -7,8 +7,8 @@ export async function GET(request: Request): Promise<Response> {
     let runtime: ApiRuntime | null = null;
     try {
       runtime = getApiRuntime();
-      if (runtime.env.aiMode !== "mock") {
-        throw new ModelUnavailableError("AI_MODE must remain 'mock' while OD-010 is open.");
+      if (runtime.env.aiMode !== "mock" && runtime.env.aiMode !== "gemini") {
+        throw new ModelUnavailableError("AI_MODE must be either 'mock' or 'gemini'.");
       }
 
       const model = runtime.orchestratorRuntime.modelFactory.getModel("orchestrator");
@@ -28,7 +28,7 @@ export async function GET(request: Request): Promise<Response> {
           checks: {
             config: "ok",
             ...storageReady.checks,
-            modelFactory: "mock_ready",
+            modelFactory: runtime.env.aiMode === "gemini" ? "gemini_ready" : "mock_ready",
           },
         },
         { statusCode: 200, requestId },

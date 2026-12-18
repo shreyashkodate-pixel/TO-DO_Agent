@@ -12,6 +12,11 @@ export const KNOWN_ENVIRONMENTS = [
 export type KnownEnvironment = (typeof KNOWN_ENVIRONMENTS)[number];
 export type SyntheticAllowedEnvironment = "development" | "test";
 
+export const AI_MODES = ["mock", "gemini"] as const;
+export type AiMode = (typeof AI_MODES)[number];
+export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
+export const DEFAULT_GEMINI_TTS_MODEL = "gemini-3.1-flash-tts-preview";
+
 export const STORAGE_MODES = ["memory", "postgres"] as const;
 export type StorageMode = (typeof STORAGE_MODES)[number];
 export const DEFAULT_STORAGE_MODE: StorageMode = "memory";
@@ -35,7 +40,10 @@ export interface AppEnv {
   nodeEnv: KnownEnvironment;
   appEnv: KnownEnvironment;
   effectiveEnv: KnownEnvironment;
-  aiMode: "mock";
+  aiMode: AiMode;
+  geminiApiKey?: string | undefined;
+  geminiModel?: string;
+  geminiTtsModel?: string;
   storageMode: StorageMode;
   databaseUrl: string | undefined;
   databaseDirectUrl: string | undefined;
@@ -247,11 +255,20 @@ export function parseEnv(rawEnv: Record<string, string | undefined>): AppEnv {
   const syntheticConfig = parseSyntheticIdentityConfig(rawEnv, effectiveEnv);
 
   const rawAiMode = rawEnv.AI_MODE === undefined ? "mock" : rawEnv.AI_MODE.trim().toLowerCase();
-  if (rawAiMode !== "mock") {
-    throw new EnvValidationError(
-      "AI_MODE must be 'mock' while OD-010 (LLM provider/model selection) remains OPEN.",
-    );
+  if (!(AI_MODES as readonly string[]).includes(rawAiMode)) {
+    throw new EnvValidationError("AI_MODE must be either 'mock' or 'gemini'.");
   }
+  const aiMode = rawAiMode as AiMode;
+
+  const rawGeminiKey = rawEnv.GEMINI_API_KEY?.trim();
+  if (rawEnv.GEMINI_API_KEY !== undefined && (!rawGeminiKey || rawGeminiKey.length === 0)) {
+    throw new EnvValidationError("GEMINI_API_KEY must not be empty when configured.");
+  }
+  if (aiMode === "gemini" && !rawGeminiKey) {
+    throw new EnvValidationError("GEMINI_API_KEY is required when AI_MODE is 'gemini'.");
+  }
+  const geminiModel = rawEnv.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
+  const geminiTtsModel = rawEnv.GEMINI_TTS_MODEL?.trim() || DEFAULT_GEMINI_TTS_MODEL;
 
   const rawStorageMode =
     rawEnv.STORAGE_MODE === undefined
@@ -367,7 +384,10 @@ export function parseEnv(rawEnv: Record<string, string | undefined>): AppEnv {
     nodeEnv,
     appEnv,
     effectiveEnv,
-    aiMode: "mock",
+    aiMode,
+    geminiApiKey: rawGeminiKey,
+    geminiModel,
+    geminiTtsModel,
     storageMode,
     databaseUrl,
     databaseDirectUrl,
