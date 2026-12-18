@@ -21,7 +21,9 @@ const ALL_NON_DRIZZLE_LAYERS = [
   "agent-orchestrator",
   "agent-models",
   "app-api",
+  "app-ui",
   "components",
+  "lib-frontend",
 ];
 
 const ALL_LAYER_TYPES = [...ALL_NON_DRIZZLE_LAYERS, "repositories-drizzle"];
@@ -90,6 +92,7 @@ const eslintConfig = [
       },
       "boundaries/elements": [
         { type: "app-api", pattern: "src/app/api/**", partialMatch: false },
+        { type: "app-ui", pattern: "src/app/**", partialMatch: false },
         { type: "agent-orchestrator", pattern: "src/agent/orchestrator/**", partialMatch: false },
         { type: "agent-agents", pattern: "src/agent/agents/**", partialMatch: false },
         { type: "agent-tools", pattern: "src/agent/tools/**", partialMatch: false },
@@ -108,6 +111,7 @@ const eslintConfig = [
         { type: "validation", pattern: "src/validation/**", partialMatch: false },
         { type: "domain", pattern: "src/domain/**", partialMatch: false },
         { type: "infrastructure", pattern: "src/infrastructure/**", partialMatch: false },
+        { type: "lib-frontend", pattern: "src/lib/frontend/**", partialMatch: false },
         { type: "lib", pattern: "src/lib/**", partialMatch: false },
         { type: "components", pattern: "src/components/**", partialMatch: false },
       ],
@@ -133,6 +137,9 @@ const eslintConfig = [
                     "agent-orchestrator",
                     "agent-models",
                     "app-api",
+                    "app-ui",
+                    "components",
+                    "lib-frontend",
                   ],
                 },
               },
@@ -330,8 +337,16 @@ const eslintConfig = [
               },
             },
             {
+              from: { element: { type: "lib-frontend" } },
+              allow: { to: { element: { type: ["lib-frontend", "lib"] } } },
+            },
+            {
               from: { element: { type: "components" } },
-              allow: { to: { element: { type: ["components", "lib"] } } },
+              allow: { to: { element: { type: ["components", "lib-frontend", "lib"] } } },
+            },
+            {
+              from: { element: { type: "app-ui" } },
+              allow: { to: { element: { type: ["app-ui", "components", "lib-frontend", "lib"] } } },
             },
           ],
         },
@@ -501,7 +516,43 @@ const eslintConfig = [
     },
   },
   {
+    files: ["src/lib/frontend/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": buildRestrictedImports({
+        forbidNext: true,
+        forbidLayers: [
+          "domain",
+          "validation",
+          "repositories",
+          "services",
+          "agent",
+          "infrastructure",
+          "app/api",
+          "components",
+        ],
+      }),
+    },
+  },
+  {
     files: ["src/components/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": buildRestrictedImports({
+        forbidNext: false,
+        forbidLayers: [
+          "repositories",
+          "services",
+          "agent",
+          "infrastructure",
+          "domain",
+          "validation",
+          "app/api",
+        ],
+      }),
+    },
+  },
+  {
+    files: ["src/app/**/*.{ts,tsx}"],
+    ignores: ["src/app/api/**"],
     rules: {
       "no-restricted-imports": buildRestrictedImports({
         forbidNext: false,

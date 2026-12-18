@@ -1,0 +1,335 @@
+@import "tailwindcss";
+
+/* ============================================================================
+ * Karya Design System V2 — Complete Replacement Tokens
+ * Primary References: Uizard Productivity Screens + karya_interactive_preview.html
+ * ============================================================================ */
+
+:root {
+  /* Core Neutral Palette */
+  --raw-white: #ffffff;
+  --raw-sidebar: #fafbfc;
+  --raw-subtle: #f2f3f5;
+  --raw-hover: #f7f8fa;
+  --raw-hairline: #eceef1;
+  --raw-border-strong: #d5d9df;
+  --raw-charcoal: #25282e;
+  --raw-ink: #292c31;
+  --raw-ink-secondary: #525860;
+  --raw-ink-muted: #5f656e;
+  --raw-stage-bg: #e9edf1;
+
+  /* Active & Brand Accents */
+  --raw-nav-active-bg: #dff2fb;
+  --raw-nav-active-fg: #244554;
+  --raw-avatar-bg: #f5dfd8;
+  --raw-save-yellow: #facc15;
+  --raw-save-yellow-fg: #1f2328;
+
+  /* Restrained Pastel Accents (Lists, Tags, Calendar, Sticky Wall) */
+  --pastel-cyan-bg: #dff2fb;
+  --pastel-cyan-fg: #2c586b;
+  --pastel-cyan-swatch: #6dc8e8;
+
+  --pastel-coral-bg: #ffe5df;
+  --pastel-coral-fg: #85443a;
+  --pastel-coral-swatch: #f27474;
+
+  --pastel-yellow-bg: #fff1c9;
+  --pastel-yellow-fg: #755b1e;
+  --pastel-yellow-swatch: #f6c945;
+
+  --pastel-peach-bg: #f6e9df;
+  --pastel-peach-fg: #7a523c;
+  --pastel-peach-swatch: #f4a261;
+
+  --pastel-lavender-bg: #eee9ff;
+  --pastel-lavender-fg: #52467d;
+  --pastel-lavender-swatch: #a496f5;
+
+  --pastel-green-bg: #e4f2e8;
+  --pastel-green-fg: #2f6142;
+  --pastel-green-check: #9bb9a4;
+
+  /* Radius & Elevation */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 18px;
+  --radius-pushed: 22px;
+  --radius-full: 9999px;
+
+  --elev-0: none;
+  --elev-1: 0 1px 4px rgba(0, 0, 0, 0.06);
+  --elev-2: 0 7px 22px rgba(0, 0, 0, 0.12);
+  --elev-3: 0 20px 70px rgba(32, 39, 51, 0.14);
+
+  /* Motion Timing */
+  --ease-push-back: cubic-bezier(0.2, 0.85, 0.2, 1);
+  --ease-micro: cubic-bezier(0.2, 0, 0, 1);
+
+  /* Semantic Roles */
+  --bg-canvas: var(--raw-white);
+  --bg-surface: var(--raw-white);
+  --bg-surface-elevated: var(--raw-white);
+  --bg-sidebar: var(--raw-sidebar);
+  --bg-subtle: var(--raw-subtle);
+  --bg-pushback: var(--raw-charcoal);
+  --bg-stage: var(--raw-stage-bg);
+  --fg-primary: var(--raw-ink);
+  --fg-secondary: var(--raw-ink-secondary);
+  --fg-muted: var(--raw-ink-muted);
+  --border-hairline: var(--raw-hairline);
+  --border-strong: var(--raw-border-strong);
+  --accent-primary: var(--raw-charcoal);
+  --accent-primary-fg: var(--raw-white);
+  --accent-soft: var(--raw-nav-active-bg);
+  --accent-soft-fg: var(--raw-nav-active-fg);
+  --status-success: #2f6f4e;
+  --status-success-soft: var(--pastel-green-bg);
+  --status-warning: #8f5614;
+  --status-warning-soft: var(--pastel-yellow-bg);
+  --status-danger: #b4342d;
+  --status-danger-soft: var(--pastel-coral-bg);
+  --status-info: #2e5d73;
+  --status-info-soft: var(--pastel-cyan-bg);
+
+  /* Adaptive Density Defaults */
+  --row-py: 10px;
+  --row-min-h: 52px;
+  --card-p: 16px;
+  --section-gap: 24px;
+}
+
+:root[data-density="compact"] {
+  --row-py: 6px;
+  --row-min-h: 42px;
+  --card-p: 12px;
+  --section-gap: 16px;
+}
+
+@theme inline {
+  --color-background: var(--bg-canvas);
+  --color-foreground: var(--fg-primary);
+  --color-card: var(--bg-surface);
+  --color-card-foreground: var(--fg-primary);
+  --color-popover: var(--bg-surface-elevated);
+  --color-popover-foreground: var(--fg-primary);
+  --color-primary: var(--accent-primary);
+  --color-primary-foreground: var(--accent-primary-fg);
+  --color-secondary: var(--bg-subtle);
+  --color-secondary-foreground: var(--fg-secondary);
+  --color-muted: var(--bg-subtle);
+  --color-muted-foreground: var(--fg-muted);
+  --color-border: var(--border-hairline);
+  --color-input: var(--border-hairline);
+  --color-ring: var(--accent-primary);
+  --color-destructive: var(--status-danger);
+  --color-sidebar: var(--bg-sidebar);
+
+  --font-sans:
+    var(--font-geist-sans), var(--font-devanagari), -apple-system, BlinkMacSystemFont, "Segoe UI",
+    sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --radius-sm: var(--radius-sm);
+  --radius-md: var(--radius-md);
+  --radius-lg: var(--radius-lg);
+  --radius-xl: var(--radius-xl);
+}
+
+html {
+  background-color: var(--bg-stage);
+  color: var(--fg-primary);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  scroll-padding-bottom: 96px;
+}
+
+body {
+  min-height: 100dvh;
+  background-color: var(--bg-stage);
+  color: var(--fg-primary);
+}
+
+/* ============================================================================
+ * Karya V2 Application Shell — Push-Back Menu & Morph Navigation
+ * ============================================================================ */
+
+.karya-stage {
+  min-height: 100dvh;
+  background-color: var(--bg-stage);
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  overflow-x: hidden;
+}
+
+.karya-wrap {
+  width: min(1440px, 100%);
+  height: calc(100dvh - 32px);
+  min-height: 640px;
+  position: relative;
+}
+
+.karya-back-menu {
+  position: absolute;
+  top: 4%;
+  bottom: 4%;
+  left: 0;
+  width: 270px;
+  background-color: var(--bg-pushback);
+  color: var(--raw-white);
+  border-radius: 20px;
+  padding: 22px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.karya-app-frame {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  max-width: 100%;
+  background-color: var(--bg-canvas);
+  border-radius: var(--radius-xl);
+  display: flex;
+  overflow: hidden;
+  box-shadow: var(--elev-3);
+  transform-origin: left center;
+  transition:
+    transform 620ms var(--ease-push-back),
+    max-width 620ms var(--ease-push-back),
+    border-radius 620ms var(--ease-push-back);
+  will-change: transform;
+}
+
+.karya-app-frame.is-pushed {
+  max-width: calc((100% - 282px) / 0.92);
+  transform: translateX(282px) scale(0.92);
+  border-radius: var(--radius-pushed);
+}
+
+.karya-sidebar {
+  width: 240px;
+  flex-shrink: 0;
+  background-color: var(--bg-sidebar);
+  border-right: 1px solid var(--border-hairline);
+  transition: width 350ms var(--ease-push-back);
+  overflow-y: auto;
+  overflow-x: visible;
+  overscroll-behavior: contain;
+}
+
+.karya-sidebar.is-slim {
+  width: 72px;
+}
+
+@media (max-width: 1023px) {
+  .karya-back-menu {
+    width: 240px;
+    padding: 22px 16px;
+  }
+
+  .karya-back-menu {
+    top: 0;
+    bottom: 0;
+    border-radius: var(--radius-xl);
+  }
+
+  .karya-app-frame.is-pushed {
+    max-width: calc((100% - 252px) / 0.92);
+    transform: translateX(252px) scale(0.92);
+  }
+}
+
+@media (max-width: 600px) {
+  .karya-stage {
+    padding: 0;
+  }
+
+  .karya-wrap {
+    height: 100dvh;
+    min-height: 100dvh;
+    border-radius: 0;
+  }
+
+  .karya-back-menu {
+    width: 240px;
+    border-radius: 0;
+    padding: 24px 16px;
+    padding-bottom: max(24px, env(safe-area-inset-bottom));
+  }
+
+  .karya-app-frame {
+    border-radius: 0;
+  }
+
+  .karya-back-menu {
+    top: 0;
+    bottom: 0;
+    border-radius: var(--radius-xl);
+  }
+
+  .karya-app-frame.is-pushed {
+    max-width: calc((100% - 250px) / 0.92);
+    transform: translateX(250px) scale(0.92);
+    border-radius: 18px;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .karya-back-menu {
+    top: 0;
+    bottom: 0;
+    border-radius: var(--radius-xl);
+  }
+
+  .karya-app-frame.is-pushed {
+    max-width: calc(100% - 270px);
+    transform: translateX(270px);
+    border-radius: var(--radius-xl);
+  }
+
+  @media (max-width: 1023px) {
+    .karya-back-menu {
+      top: 0;
+      bottom: 0;
+      border-radius: var(--radius-xl);
+    }
+
+    .karya-back-menu {
+      top: 0;
+      bottom: 0;
+      border-radius: var(--radius-xl);
+    }
+
+    .karya-app-frame.is-pushed {
+      max-width: calc(100% - 210px);
+      transform: translateX(210px);
+    }
+  }
+}

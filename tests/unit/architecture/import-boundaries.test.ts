@@ -37,7 +37,9 @@ const ALL_TWELVE_LAYERS: Array<{ layer: string; sampleFile: string }> = [
   { layer: "agent/orchestrator", sampleFile: "src/agent/orchestrator/sample.ts" },
   { layer: "agent/models", sampleFile: "src/agent/models/sample.ts" },
   { layer: "app/api", sampleFile: "src/app/api/sample.ts" },
+  { layer: "app-ui", sampleFile: "src/app/sample-page.tsx" },
   { layer: "components", sampleFile: "src/components/sample.tsx" },
+  { layer: "lib-frontend", sampleFile: "src/lib/frontend/sample.ts" },
 ];
 
 describe("import-boundaries (Revision 6 §3.2 & §3.3)", () => {
@@ -93,6 +95,14 @@ describe("import-boundaries (Revision 6 §3.2 & §3.3)", () => {
       },
       {
         filePath: "src/components/sample.tsx",
+        code: 'import { formatDate } from "@/lib/date";\nexport const v = formatDate;\n',
+      },
+      {
+        filePath: "src/app/sample-page.tsx",
+        code: 'import Link from "next/link";\nimport { formatDate } from "@/lib/date";\nexport const v = { Link, formatDate };\n',
+      },
+      {
+        filePath: "src/lib/frontend/sample.ts",
         code: 'import { formatDate } from "@/lib/date";\nexport const v = formatDate;\n',
       },
     ];
@@ -251,6 +261,21 @@ describe("import-boundaries (Revision 6 §3.2 & §3.3)", () => {
         description: "components (synthetic) importing agent",
         filePath: "src/components/sample.tsx",
         code: 'import { orchestrate } from "@/agent/orchestrator/main";\nexport const v = orchestrate;\n',
+      },
+      {
+        description: "app-ui importing services",
+        filePath: "src/app/sample-page.tsx",
+        code: 'import type { TaskService } from "@/services/task";\nexport type S = TaskService;\n',
+      },
+      {
+        description: "app-ui importing repositories",
+        filePath: "src/app/sample-page.tsx",
+        code: 'import type { TaskRepository } from "@/repositories/task";\nexport type R = TaskRepository;\n',
+      },
+      {
+        description: "lib-frontend importing infrastructure",
+        filePath: "src/lib/frontend/sample.ts",
+        code: 'import { getEnv } from "@/infrastructure/env";\nexport const v = getEnv;\n',
       },
     ];
 

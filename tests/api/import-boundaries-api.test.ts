@@ -31,7 +31,7 @@ function collectImportedSpecifiers(absPath: string): string[] {
 describe("WP-1E architecture boundaries & phase isolation", () => {
   it("verifies actual imports across all src/app/api/** and composition files respect ESLint layer rules", () => {
     const apiFiles = listTypeScriptFiles("src/app/api");
-    expect(apiFiles.length).toBe(17);
+    expect(apiFiles.length).toBe(18);
 
     const allowedApiInternalPrefixes = [
       "@/app/api/",
@@ -121,9 +121,61 @@ describe("WP-1E architecture boundaries & phase isolation", () => {
     expect(rawConfig).toContain("app-api");
   });
 
-  it("enforces zero Phase 3–5 UI, live LLM, or unapproved worker artifacts while allowing authorized WP-2B/2D Drizzle files", () => {
-    expect(fs.existsSync(path.join(WORKSPACE_ROOT, "src/components"))).toBe(false);
-    expect(fs.existsSync(path.join(WORKSPACE_ROOT, "src/app/page.tsx"))).toBe(false);
+  it("enforces Phase 3 UI boundaries and forbids unapproved live LLM provider or worker packages", () => {
+    const pkgJson = JSON.parse(
+      fs.readFileSync(path.join(WORKSPACE_ROOT, "package.json"), "utf8"),
+    ) as {
+      dependencies?: Record<string, string>;
+      devDependencies?: Record<string, string>;
+    };
+    const allDeps = { ...(pkgJson.dependencies ?? {}), ...(pkgJson.devDependencies ?? {}) };
+
+    // OD-010 approved for Gemini (@ai-sdk/google, @google/genai); other unapproved LLM/worker SDKs remain forbidden
+    for (const forbiddenPkg of [
+      "@ai-sdk/react",
+      "@ai-sdk/openai",
+      "@ai-sdk/anthropic",
+      "openai",
+      "@anthropic-ai/sdk",
+      "ioredis",
+      "bullmq",
+    ]) {
+      expect(allDeps[forbiddenPkg], `Forbidden dependency ${forbiddenPkg}`).toBeUndefined();
+    }
+
+    const uiFiles = [
+      ...listTypeScriptFiles("src/components"),
+      ...listTypeScriptFiles("src/lib/frontend"),
+      ...listTypeScriptFiles("src/app").filter(
+        (file) =>
+          !path.relative(WORKSPACE_ROOT, file).startsWith(`src${path.sep}app${path.sep}api`),
+      ),
+    ];
+
+    const forbiddenUiImports = [
+      /^@\/repositories(\/|$)/,
+      /^@\/services(\/|$)/,
+      /^@\/agent(\/|$)/,
+      /^@\/infrastructure(\/|$)/,
+      /^@\/domain(\/|$)/,
+      /^@\/validation(\/|$)/,
+      /^@\/app\/api(\/|$)/,
+      /^drizzle-orm(\/|$)/,
+      /^drizzle-kit(\/|$)/,
+      /^@supabase\//,
+      /^pg(\/|$)/,
+    ];
+
+    for (const file of uiFiles) {
+      const specifiers = collectImportedSpecifiers(file);
+      const rel = path.relative(WORKSPACE_ROOT, file);
+      for (const spec of specifiers) {
+        for (const forbidden of forbiddenUiImports) {
+          expect(spec, `${rel} imports forbidden backend/DB module ${spec}`).not.toMatch(forbidden);
+        }
+      }
+    }
+
     expect(fs.existsSync(path.join(WORKSPACE_ROOT, "drizzle.config.ts"))).toBe(true);
     expect(fs.existsSync(path.join(WORKSPACE_ROOT, "drizzle"))).toBe(true);
   });

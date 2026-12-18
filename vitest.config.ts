@@ -9,7 +9,7 @@ export default defineConfig({
   },
   test: {
     environment: "node",
-    include: ["tests/**/*.test.ts"],
+    include: ["tests/**/*.test.{ts,tsx}"],
     exclude: ["node_modules/**", ".next/**", "tests/integration/postgres/**"],
     clearMocks: true,
     restoreMocks: true,

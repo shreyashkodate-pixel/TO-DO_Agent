@@ -27,10 +27,13 @@
   "include": [
     "next-env.d.ts",
     "next.config.ts",
+    "postcss.config.mjs",
     "vitest.config.ts",
     "drizzle.config.ts",
     "src/**/*.ts",
+    "src/**/*.tsx",
     "tests/**/*.ts",
+    "tests/**/*.tsx",
     ".next/types/**/*.ts",
     ".next/dev/types/**/*.ts"
   ],
