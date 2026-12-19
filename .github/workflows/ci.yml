@@ -43,3 +43,120 @@ jobs:
 
       - name: Run static checks and offline unit tests
         run: npm run check
+
+  wp4b-postgres-isolation:
+    name: Isolated PostgreSQL 17 Isolation & Race Verification
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: karya_test
+          POSTGRES_USER: postgres
+          POSTGRES_HOST_AUTH_METHOD: trust
+          TZ: UTC
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d karya_test"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 15
+          --health-start-period 3s
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24.19.0
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24.19.0"
+
+      - name: Install exact npm 11.17.0
+        run: npm install -g npm@11.17.0
+
+      - name: Install dependencies cleanly
+        run: npm ci
+
+      - name: Install PostgreSQL client tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends postgresql-client openssl
+
+      - name: Verify PostgreSQL 17 version, apply migrations, configure roles & verify FORCE RLS
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: "5432"
+          PGDATABASE: karya_test
+          PGUSER: postgres
+        run: |
+          set -euo pipefail
+
+          echo "Verifying PostgreSQL version..."
+          VER_NUM="$(psql -Atc "SHOW server_version_num;")"
+          echo "Detected server_version_num: ${VER_NUM}"
+          if [ "${VER_NUM}" -lt 170000 ]; then
+            echo "ERROR: Expected PostgreSQL 17+, got server_version_num=${VER_NUM}"
+            exit 1
+          fi
+
+          echo "Applying drizzle migrations in order..."
+          psql -v ON_ERROR_STOP=1 -f drizzle/0000_p0_core_schema.sql
+          psql -v ON_ERROR_STOP=1 -f drizzle/0001_pg15_composite_fk_and_rls.sql
+
+          echo "Generating ephemeral CI-only credentials..."
+          MIGRATOR_PW="$(openssl rand -hex 24)"
+          RUNTIME_PW="$(openssl rand -hex 24)"
+          echo "::add-mask::${MIGRATOR_PW}"
+          echo "::add-mask::${RUNTIME_PW}"
+
+          psql -v ON_ERROR_STOP=1 \
+            -v migrator_pw="${MIGRATOR_PW}" \
+            -v runtime_pw="${RUNTIME_PW}" <<'SQL'
+          CREATE ROLE "app_migrator"
+            LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS
+            PASSWORD :'migrator_pw';
+          GRANT USAGE, CREATE ON SCHEMA "public" TO "app_migrator";
+
+          ALTER ROLE "app_runtime"
+            LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS
+            PASSWORD :'runtime_pw';
+          REVOKE "app_migrator" FROM "app_runtime";
+          SQL
+
+          echo "Verifying FORCE ROW LEVEL SECURITY on all 6 P0 tables..."
+          FORCE_RLS_COUNT="$(psql -Atc "
+            SELECT count(*)
+            FROM pg_class c
+            JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE n.nspname = 'public'
+              AND c.relname IN ('tasks', 'conversations', 'messages', 'pending_actions', 'agent_runs', 'tool_executions')
+              AND c.relrowsecurity = true
+              AND c.relforcerowsecurity = true;
+          ")"
+          echo "Tables with ENABLE + FORCE RLS: ${FORCE_RLS_COUNT}"
+          if [ "${FORCE_RLS_COUNT}" != "6" ]; then
+            echo "ERROR: Expected 6 P0 tables with ENABLE + FORCE RLS, found ${FORCE_RLS_COUNT}"
+            exit 1
+          fi
+
+          echo "DATABASE_DIRECT_URL_TEST=postgresql://app_migrator:${MIGRATOR_PW}@127.0.0.1:5432/karya_test?sslmode=disable" >> "$GITHUB_ENV"
+          echo "DATABASE_URL_TEST=postgresql://app_runtime:${RUNTIME_PW}@127.0.0.1:5432/karya_test?sslmode=disable" >> "$GITHUB_ENV"
+
+      - name: Run environment collision unit tests
+        run: npx vitest run tests/unit/infrastructure/env.test.ts
+
+      - name: Run multi-connection isolation & race tests (non-skipping)
+        env:
+          NODE_ENV: test
+          APP_ENV: test
+          STORAGE_MODE: postgres
+          AI_MODE: mock
+          IDENTITY_MODE: synthetic
+          ENABLE_SYNTHETIC_IDENTITY: "true"
+          KARYA_ALLOW_ISOLATED_PG_COMMIT: "true"
+          KARYA_REQUIRE_ISOLATED_PG_TESTS: "true"
+        run: |
+          npx vitest run --config vitest.db.config.ts tests/integration/postgres/multi-connection-races.test.ts

@@ -7,6 +7,7 @@ import {
   DEFAULT_DB_POOL_MAX,
   DEFAULT_DB_STATEMENT_TIMEOUT_MS,
   EnvValidationError,
+  extractDatabaseIdentity,
   parseEnv,
   resolveMigrationDatabaseUrl,
   resolveRuntimeDatabaseConfig,
@@ -388,5 +389,100 @@ describe("parseEnv", () => {
         DB_SSL_CA_CERT_PATH: "./certs/prod-ca-2021.crt",
       }).sslCaCertPath,
     ).toBe("./certs/prod-ca-2021.crt");
+  });
+
+  it("detects same-project Supabase collisions across pooler ports, query strings, and direct hosts without leaking credentials", () => {
+    const devPoolerUrl =
+      "postgresql://app_runtime.projalpha:dev_secret_pw@aws-0-ap-south-1.pooler.supabase.com:6543/postgres?pgbouncer=true";
+    const devPoolerSessionSameRole =
+      "postgresql://app_runtime.projalpha:dev_secret_pw@aws-0-ap-south-1.pooler.supabase.com:5432/postgres?sslmode=require";
+    const devDirectUrl =
+      "postgresql://app_migrator:mig_secret_pw@db.projalpha.supabase.co:5432/postgres";
+    const testLocalUrl = "postgresql://app_runtime:local_pw@127.0.0.1:5433/karya_test";
+    const testLocalDirectUrl = "postgresql://app_migrator:local_mig_pw@127.0.0.1:5433/karya_test";
+
+    expect(extractDatabaseIdentity(devPoolerUrl)).toEqual({
+      hostname: "aws-0-ap-south-1.pooler.supabase.com",
+      port: "6543",
+      database: "postgres",
+      username: "app_runtime.projalpha",
+      supabaseProjectRef: "projalpha",
+    });
+    expect(extractDatabaseIdentity(devDirectUrl)).toEqual({
+      hostname: "db.projalpha.supabase.co",
+      port: "5432",
+      database: "postgres",
+      username: "app_migrator",
+      supabaseProjectRef: "projalpha",
+    });
+
+    // Valid: Supabase dev project vs isolated local PostgreSQL 17 test container
+    const validIsolated = parseEnv({
+      NODE_ENV: "test",
+      STORAGE_MODE: "postgres",
+      DATABASE_URL: devPoolerUrl,
+      DATABASE_DIRECT_URL: devDirectUrl,
+      DATABASE_URL_TEST: testLocalUrl,
+      DATABASE_DIRECT_URL_TEST: testLocalDirectUrl,
+    });
+    expect(validIsolated.databaseUrlTest).toBe(testLocalUrl);
+
+    // Reject same Supabase project ref via pooler (6543) vs direct host (5432)
+    let caughtErr: unknown;
+    try {
+      parseEnv({
+        NODE_ENV: "test",
+        DATABASE_URL: devPoolerUrl,
+        DATABASE_URL_TEST: devDirectUrl,
+      });
+    } catch (error) {
+      caughtErr = error;
+    }
+    expect(caughtErr).toBeInstanceOf(EnvValidationError);
+    expect((caughtErr as Error).message).not.toContain("dev_secret_pw");
+    expect((caughtErr as Error).message).not.toContain("mig_secret_pw");
+    expect((caughtErr as Error).message).not.toContain("projalpha");
+
+    // Reject same role reused across different pooler ports/query strings
+    expect(() =>
+      parseEnv({
+        NODE_ENV: "development",
+        STORAGE_MODE: "postgres",
+        DATABASE_URL: devPoolerUrl,
+        DATABASE_DIRECT_URL: devPoolerSessionSameRole,
+      }),
+    ).toThrowError(EnvValidationError);
+
+    // Reject same host + database with different ports/query params for dev vs test
+    expect(() =>
+      parseEnv({
+        NODE_ENV: "test",
+        DATABASE_URL: "postgresql://app_runtime:pw1@db.projbeta.supabase.co:6543/postgres",
+        DATABASE_URL_TEST:
+          "postgresql://other_user:pw2@db.projbeta.supabase.co:5432/postgres?sslmode=require",
+      }),
+    ).toThrowError(EnvValidationError);
+
+    // Reject same test role on DATABASE_URL_TEST vs DATABASE_DIRECT_URL_TEST with query tweak
+    expect(() =>
+      resolveMigrationDatabaseUrl(
+        {
+          DATABASE_URL_TEST: "postgresql://app_runtime:pw@127.0.0.1:5433/karya_test",
+          DATABASE_DIRECT_URL_TEST:
+            "postgresql://app_runtime:pw@127.0.0.1:5433/karya_test?sslmode=disable",
+        },
+        "test",
+      ),
+    ).toThrowError(EnvValidationError);
+
+    // Reject resolveTestDatabaseConfig when dev & test share same Supabase project ref
+    expect(() =>
+      resolveTestDatabaseConfig({
+        NODE_ENV: "test",
+        DATABASE_URL: devPoolerUrl,
+        DATABASE_URL_TEST:
+          "postgresql://test_user.projalpha:pw@aws-0-ap-south-1.pooler.supabase.com:5432/postgres",
+      }),
+    ).toThrowError(EnvValidationError);
   });
 });

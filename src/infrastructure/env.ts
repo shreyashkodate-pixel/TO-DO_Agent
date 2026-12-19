@@ -92,6 +92,57 @@ const positiveBoundedInt = (name: string, defaultValue: number, maxValue: number
       .max(maxValue, `${name} must be at most ${maxValue}.`),
   );
 
+export interface DatabaseIdentity {
+  readonly hostname: string;
+  readonly port: string;
+  readonly database: string;
+  readonly username: string;
+  readonly supabaseProjectRef: string | undefined;
+}
+
+/**
+ * Extracts normalized, non-secret connection identity (hostname, port, database, username,
+ * and Supabase project reference when present) for collision checks.
+ */
+export function extractDatabaseIdentity(rawUrl: string): DatabaseIdentity {
+  const parsed = new URL(rawUrl.trim());
+  const hostname = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  const port = parsed.port || "5432";
+  const database = decodeURIComponent(parsed.pathname.replace(/^\/+/, "")).toLowerCase();
+  const username = decodeURIComponent(parsed.username).toLowerCase();
+
+  let supabaseProjectRef: string | undefined;
+  const directMatch = /^db\.([a-z0-9-]+)\.supabase\.co$/i.exec(hostname);
+  if (directMatch?.[1]) {
+    supabaseProjectRef = directMatch[1].toLowerCase();
+  } else if (/\.pooler\.supabase\.com$/i.test(hostname)) {
+    const dotIdx = username.lastIndexOf(".");
+    if (dotIdx > 0 && dotIdx < username.length - 1) {
+      const refCandidate = username.slice(dotIdx + 1);
+      if (/^[a-z0-9-]+$/i.test(refCandidate)) {
+        supabaseProjectRef = refCandidate.toLowerCase();
+      }
+    }
+  }
+
+  return { hostname, port, database, username, supabaseProjectRef };
+}
+
+function hasSameDatabaseTarget(a: DatabaseIdentity, b: DatabaseIdentity): boolean {
+  if (
+    a.supabaseProjectRef !== undefined &&
+    b.supabaseProjectRef !== undefined &&
+    a.supabaseProjectRef === b.supabaseProjectRef
+  ) {
+    return true;
+  }
+  return a.hostname === b.hostname && a.database === b.database;
+}
+
+function hasSameDatabaseCredential(a: DatabaseIdentity, b: DatabaseIdentity): boolean {
+  return hasSameDatabaseTarget(a, b) && a.username === b.username;
+}
+
 function parseOptionalPostgresUrl(
   rawValue: string | undefined,
   varName: string,
@@ -303,10 +354,24 @@ export function parseEnv(rawEnv: Record<string, string | undefined>): AppEnv {
     throw new EnvValidationError("DATABASE_URL is required when STORAGE_MODE is 'postgres'.");
   }
 
+  const runtimeIdentity =
+    databaseUrl !== undefined ? extractDatabaseIdentity(databaseUrl) : undefined;
+  const directIdentity =
+    databaseDirectUrl !== undefined ? extractDatabaseIdentity(databaseDirectUrl) : undefined;
+  const testRuntimeIdentity =
+    databaseUrlTest !== undefined ? extractDatabaseIdentity(databaseUrlTest) : undefined;
+  const testDirectIdentity =
+    databaseDirectUrlTest !== undefined
+      ? extractDatabaseIdentity(databaseDirectUrlTest)
+      : undefined;
+
   if (
     databaseUrl !== undefined &&
     databaseDirectUrl !== undefined &&
-    databaseUrl === databaseDirectUrl
+    (databaseUrl === databaseDirectUrl ||
+      (runtimeIdentity !== undefined &&
+        directIdentity !== undefined &&
+        hasSameDatabaseCredential(runtimeIdentity, directIdentity)))
   ) {
     throw new EnvValidationError(
       "DATABASE_URL and DATABASE_DIRECT_URL must use distinct runtime and migration credentials.",
@@ -316,7 +381,10 @@ export function parseEnv(rawEnv: Record<string, string | undefined>): AppEnv {
   if (
     databaseUrlTest !== undefined &&
     databaseDirectUrlTest !== undefined &&
-    databaseUrlTest === databaseDirectUrlTest
+    (databaseUrlTest === databaseDirectUrlTest ||
+      (testRuntimeIdentity !== undefined &&
+        testDirectIdentity !== undefined &&
+        hasSameDatabaseCredential(testRuntimeIdentity, testDirectIdentity)))
   ) {
     throw new EnvValidationError(
       "DATABASE_URL_TEST and DATABASE_DIRECT_URL_TEST must use distinct runtime and migration credentials.",
@@ -326,10 +394,52 @@ export function parseEnv(rawEnv: Record<string, string | undefined>): AppEnv {
   if (
     databaseUrl !== undefined &&
     databaseUrlTest !== undefined &&
-    databaseUrl === databaseUrlTest
+    (databaseUrl === databaseUrlTest ||
+      (runtimeIdentity !== undefined &&
+        testRuntimeIdentity !== undefined &&
+        hasSameDatabaseTarget(runtimeIdentity, testRuntimeIdentity)))
   ) {
     throw new EnvValidationError(
       "DATABASE_URL and DATABASE_URL_TEST must reference isolated databases.",
+    );
+  }
+
+  if (
+    databaseDirectUrl !== undefined &&
+    databaseUrlTest !== undefined &&
+    (databaseDirectUrl === databaseUrlTest ||
+      (directIdentity !== undefined &&
+        testRuntimeIdentity !== undefined &&
+        hasSameDatabaseTarget(directIdentity, testRuntimeIdentity)))
+  ) {
+    throw new EnvValidationError(
+      "DATABASE_DIRECT_URL and DATABASE_URL_TEST must reference isolated databases.",
+    );
+  }
+
+  if (
+    databaseUrl !== undefined &&
+    databaseDirectUrlTest !== undefined &&
+    (databaseUrl === databaseDirectUrlTest ||
+      (runtimeIdentity !== undefined &&
+        testDirectIdentity !== undefined &&
+        hasSameDatabaseTarget(runtimeIdentity, testDirectIdentity)))
+  ) {
+    throw new EnvValidationError(
+      "DATABASE_URL and DATABASE_DIRECT_URL_TEST must reference isolated databases.",
+    );
+  }
+
+  if (
+    databaseDirectUrl !== undefined &&
+    databaseDirectUrlTest !== undefined &&
+    (databaseDirectUrl === databaseDirectUrlTest ||
+      (directIdentity !== undefined &&
+        testDirectIdentity !== undefined &&
+        hasSameDatabaseTarget(directIdentity, testDirectIdentity)))
+  ) {
+    throw new EnvValidationError(
+      "DATABASE_DIRECT_URL and DATABASE_DIRECT_URL_TEST must reference isolated databases.",
     );
   }
 
@@ -419,7 +529,14 @@ export function resolveRuntimeDatabaseConfig(env: AppEnv): RuntimeDatabaseConfig
   if (env.databaseUrl === undefined) {
     throw new EnvValidationError("DATABASE_URL is missing for STORAGE_MODE='postgres'.");
   }
-  if (env.databaseDirectUrl !== undefined && env.databaseUrl === env.databaseDirectUrl) {
+  if (
+    env.databaseDirectUrl !== undefined &&
+    (env.databaseUrl === env.databaseDirectUrl ||
+      hasSameDatabaseCredential(
+        extractDatabaseIdentity(env.databaseUrl),
+        extractDatabaseIdentity(env.databaseDirectUrl),
+      ))
+  ) {
     throw new EnvValidationError(
       "Runtime database configuration must not use migration credentials.",
     );
@@ -447,7 +564,14 @@ export function resolveMigrationDatabaseUrl(
     throw new EnvValidationError(`${varName} is required for Drizzle Kit migrations.`);
   }
   const runtimeUrl = parseOptionalPostgresUrl(rawEnv[runtimeVarName], runtimeVarName);
-  if (runtimeUrl !== undefined && runtimeUrl === directUrl) {
+  if (
+    runtimeUrl !== undefined &&
+    (runtimeUrl === directUrl ||
+      hasSameDatabaseCredential(
+        extractDatabaseIdentity(runtimeUrl),
+        extractDatabaseIdentity(directUrl),
+      ))
+  ) {
     throw new EnvValidationError(
       `Migration tooling must not share runtime credentials (${varName} matches ${runtimeVarName}).`,
     );
@@ -470,10 +594,17 @@ export function resolveTestDatabaseConfig(
   if (parsed.databaseUrlTest === undefined) {
     throw new EnvValidationError("DATABASE_URL_TEST is required for PostgreSQL integration tests.");
   }
+  const testId = extractDatabaseIdentity(parsed.databaseUrlTest);
   if (
     parsed.databaseUrlTest === parsed.databaseUrl ||
     parsed.databaseUrlTest === parsed.databaseDirectUrl ||
-    parsed.databaseUrlTest === parsed.databaseDirectUrlTest
+    parsed.databaseUrlTest === parsed.databaseDirectUrlTest ||
+    (parsed.databaseUrl !== undefined &&
+      hasSameDatabaseTarget(testId, extractDatabaseIdentity(parsed.databaseUrl))) ||
+    (parsed.databaseDirectUrl !== undefined &&
+      hasSameDatabaseTarget(testId, extractDatabaseIdentity(parsed.databaseDirectUrl))) ||
+    (parsed.databaseDirectUrlTest !== undefined &&
+      hasSameDatabaseCredential(testId, extractDatabaseIdentity(parsed.databaseDirectUrlTest)))
   ) {
     throw new EnvValidationError(
       "DATABASE_URL_TEST must be isolated from development/runtime and migration credentials.",
