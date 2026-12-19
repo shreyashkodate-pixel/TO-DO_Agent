@@ -13,9 +13,7 @@ export async function GET(request: Request): Promise<Response> {
 
       const model = runtime.orchestratorRuntime.modelFactory.getModel("orchestrator");
       if (!model) {
-        throw new ModelUnavailableError(
-          "Mock model factory failed to produce an orchestrator model.",
-        );
+        throw new ModelUnavailableError("Model factory failed to produce an orchestrator model.");
       }
 
       const storageReady = await runtime.services.checkReadiness();

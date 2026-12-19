@@ -294,9 +294,39 @@ export class BrowserSpeechSynthesisAdapter implements SpeechSynthesisAdapter {
   }
 }
 
+const TTS_CLIENT_TIMEOUT_MS = 20_000;
+const TTS_MAX_TEXT_LENGTH = 1_500;
+
 /**
- * Gemini neural TTS adapter backed by POST /api/voice/tts with transparent fallback
- * to BrowserSpeechSynthesisAdapter when neural TTS is unavailable.
+ * Truncates text cleanly on a sentence or word boundary without splitting Unicode code points
+ * or Devanagari grapheme sequences unnecessarily.
+ */
+export function truncateTtsTextAtBoundary(text: string, maxChars = TTS_MAX_TEXT_LENGTH): string {
+  const normalized = text.trim();
+  if (normalized.length <= maxChars) {
+    return normalized;
+  }
+  const sliced = normalized.slice(0, maxChars);
+  const sentenceBreak = Math.max(
+    sliced.lastIndexOf(". "),
+    sliced.lastIndexOf("! "),
+    sliced.lastIndexOf("? "),
+    sliced.lastIndexOf("। "),
+  );
+  if (sentenceBreak > maxChars * 0.5) {
+    return sliced.slice(0, sentenceBreak + 1).trim();
+  }
+  const wordBreak = sliced.lastIndexOf(" ");
+  if (wordBreak > maxChars * 0.5) {
+    return sliced.slice(0, wordBreak).trim();
+  }
+  return Array.from(normalized).slice(0, maxChars).join("").trim();
+}
+
+/**
+ * Gemini neural TTS adapter backed by POST /api/voice/tts.
+ * Surfaces 400/401/429 errors via `onError` and falls back to BrowserSpeechSynthesisAdapter
+ * only on 503/offline/network/unsupported unavailability.
  */
 export class GeminiSpeechSynthesisAdapter implements SpeechSynthesisAdapter {
   readonly kind = "gemini-tts" as const;
@@ -328,23 +358,61 @@ export class GeminiSpeechSynthesisAdapter implements SpeechSynthesisAdapter {
     this.cancelled = false;
     const controller = new AbortController();
     this.activeAbort = controller;
+    let timedOut = false;
+    const timeoutId = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, TTS_CLIENT_TIMEOUT_MS);
+
+    const body: Record<string, unknown> = {
+      text: truncateTtsTextAtBoundary(options.text),
+      bcp47: options.bcp47,
+    };
+    if (options.voiceName && options.voiceName.trim().length > 0) {
+      body.voiceName = options.voiceName.trim();
+    }
 
     void fetch("/api/voice/tts", {
       method: "POST",
       headers: buildApiRequestHeaders({ "Content-Type": "application/json" }),
-      body: JSON.stringify({
-        text: options.text.slice(0, 1500),
-        bcp47: options.bcp47,
-      }),
+      body: JSON.stringify(body),
       signal: controller.signal,
     })
       .then(async (res) => {
         if (!res.ok) {
+          let serverMsg = "";
+          try {
+            const errJson = (await res.json()) as { error?: { message?: string } };
+            serverMsg = errJson.error?.message ?? "";
+          } catch {
+            serverMsg = "";
+          }
+          if (res.status === 400 || res.status === 401 || res.status === 429) {
+            const err = new Error(
+              serverMsg ||
+                (res.status === 429
+                  ? "Voice synthesis rate limit exceeded. Please wait and try again."
+                  : res.status === 401
+                    ? "Authentication is required to use neural voice synthesis."
+                    : "Invalid voice synthesis request."),
+            ) as Error & { nonFallback?: boolean };
+            err.nonFallback = true;
+            throw err;
+          }
           throw new Error(`Gemini TTS HTTP ${res.status}`);
         }
-        return res.blob();
+        const contentType = (res.headers.get("content-type") ?? "").toLowerCase();
+        if (!contentType.startsWith("audio/")) {
+          throw new Error("Voice synthesis returned an invalid content type.");
+        }
+        const blob = await res.blob();
+        if (blob.size === 0) {
+          throw new Error("Voice synthesis returned empty audio.");
+        }
+        return blob;
       })
       .then((blob) => {
+        clearTimeout(timeoutId);
         if (this.cancelled || controller.signal.aborted) {
           return;
         }
@@ -381,8 +449,19 @@ export class GeminiSpeechSynthesisAdapter implements SpeechSynthesisAdapter {
 
         return audio.play();
       })
-      .catch(() => {
-        if (!this.cancelled && !controller.signal.aborted) {
+      .catch((err: unknown) => {
+        clearTimeout(timeoutId);
+        if (this.cancelled) {
+          return;
+        }
+        if ((err as { nonFallback?: boolean } | null)?.nonFallback === true) {
+          this.cleanupAudio();
+          options.callbacks.onError?.(
+            err instanceof Error ? err.message : "Voice synthesis request failed.",
+          );
+          return;
+        }
+        if (timedOut || !controller.signal.aborted) {
           this.cleanupAudio();
           this.fallback.speak(options);
         }

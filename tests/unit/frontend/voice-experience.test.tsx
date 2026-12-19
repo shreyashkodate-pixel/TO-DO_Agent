@@ -10,6 +10,8 @@ import {
   BrowserSpeechRecognitionAdapter,
   BrowserSpeechSynthesisAdapter,
   createMockSpeechAdapters,
+  GeminiSpeechSynthesisAdapter,
+  truncateTtsTextAtBoundary,
 } from "@/lib/frontend/voice/adapters";
 import {
   detectLanguageAndCodeSwitching,
@@ -174,5 +176,46 @@ describe("Phase 3D Complete Voice Experience", () => {
     const progress = await screen.findByRole("progressbar", { name: /voice playback progress/i });
     expect(progress).toHaveAttribute("aria-valuenow", "1");
     expect(progress).toHaveAttribute("aria-valuemax", "2");
+  });
+
+  it("truncates TTS text safely on sentence/word boundaries", () => {
+    const devanagari = `${"उद्या सकाळी मीटिंग आहे. ".repeat(80)}`;
+    const truncated = truncateTtsTextAtBoundary(devanagari, 120);
+    expect(truncated.length).toBeLessThanOrEqual(120);
+    expect(truncated.endsWith(".")).toBe(true);
+  });
+
+  it("surfaces 429 errors via onError instead of silently falling back in GeminiSpeechSynthesisAdapter", async () => {
+    const originalAudio = globalThis.Audio;
+    (globalThis as unknown as { Audio: unknown }).Audio = class MockAudio {};
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ error: { message: "Quota exceeded." } }), {
+        status: 429,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+
+    const adapter = new GeminiSpeechSynthesisAdapter();
+    const onError = vi.fn();
+    adapter.speak({
+      text: "Hello Karya",
+      sentences: ["Hello Karya"],
+      bcp47: "en-IN",
+      rate: 1.0,
+      voiceName: "Zephyr",
+      callbacks: { onError },
+    });
+
+    await waitFor(() => {
+      expect(onError).toHaveBeenCalledWith("Quota exceeded.");
+    });
+    expect(fetchSpy).toHaveBeenCalledWith(
+      "/api/voice/tts",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ text: "Hello Karya", bcp47: "en-IN", voiceName: "Zephyr" }),
+      }),
+    );
+    (globalThis as unknown as { Audio: unknown }).Audio = originalAudio;
   });
 });

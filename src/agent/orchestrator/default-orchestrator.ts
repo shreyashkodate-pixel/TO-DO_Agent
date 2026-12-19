@@ -1,7 +1,7 @@
 import { AgentRegistry, createAgentRegistry } from "@/agent/agents/agent-registry";
 import { createSpecialistRunner, SpecialistRunner } from "@/agent/agents/specialist-runner";
 import { createGeminiProviderAdapter } from "@/agent/models/gemini-provider";
-export { synthesizeGeminiSpeech } from "@/agent/models/gemini-tts";
+export { synthesizeGeminiSpeech, synthesizeMockSpeech } from "@/agent/models/gemini-tts";
 import { createModelFactory, type ModelFactory } from "@/agent/models/model-factory";
 import type { MockModelScenario, ProviderModelAdapter } from "@/agent/models/types";
 import { createToolExecutionEngine, ToolExecutionEngine } from "@/agent/tools/execution-engine";
