@@ -7,6 +7,7 @@ import {
   jsonb,
   pgEnum,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   unique,
@@ -139,6 +140,9 @@ export const tasks = pgTable(
     index("tasks_parent_task_idx")
       .on(t.ownerId, t.parentTaskId)
       .where(sql`${t.parentTaskId} IS NOT NULL`),
+    index("tasks_owner_active_project_idx")
+      .on(t.ownerId, t.projectId, t.createdAt.desc(), t.id.asc())
+      .where(sql`${t.deletedAt} IS NULL AND ${t.projectId} IS NOT NULL`),
   ],
 );
 
@@ -333,6 +337,109 @@ export const POSTGRES_15_COMPOSITE_FK_UPGRADES = [
   },
 ] as const;
 
+export const lists = pgTable(
+  "lists",
+  {
+    id: text("id").notNull(),
+    ownerId: text("owner_id").notNull(),
+    name: text("name").notNull(),
+    color: text("color").notNull().default("cyan"),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+  },
+  (t) => [
+    primaryKey({ name: "lists_pk", columns: [t.ownerId, t.id] }),
+    check("lists_owner_id_chk", sql`${t.ownerId} ~ '^[A-Za-z0-9._:-]{1,128}$'`),
+    check("lists_id_chk", sql`char_length(btrim(${t.id})) BETWEEN 1 AND 128`),
+    check("lists_name_chk", sql`char_length(btrim(${t.name})) BETWEEN 1 AND 80`),
+    check(
+      "lists_color_chk",
+      sql`${t.color} IN ('coral','cyan','yellow','peach','lavender','green')`,
+    ),
+    check("lists_sort_order_chk", sql`${t.sortOrder} >= 0`),
+    index("lists_owner_sort_idx").on(t.ownerId, t.sortOrder.asc(), t.createdAt.asc(), t.id.asc()),
+  ],
+);
+
+export const tags = pgTable(
+  "tags",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    ownerId: text("owner_id").notNull(),
+    name: text("name").notNull(),
+    color: text("color").notNull().default("cyan"),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+  },
+  (t) => [
+    unique("tags_owner_id_id_uq").on(t.ownerId, t.id),
+    uniqueIndex("tags_owner_name_lower_uq").on(t.ownerId, sql`lower(btrim(${t.name}))`),
+    check("tags_owner_id_chk", sql`${t.ownerId} ~ '^[A-Za-z0-9._:-]{1,128}$'`),
+    check("tags_name_chk", sql`char_length(btrim(${t.name})) BETWEEN 1 AND 60`),
+    check(
+      "tags_color_chk",
+      sql`${t.color} IN ('coral','cyan','yellow','peach','lavender','green')`,
+    ),
+  ],
+);
+
+export const taskTags = pgTable(
+  "task_tags",
+  {
+    ownerId: text("owner_id").notNull(),
+    taskId: uuid("task_id").notNull(),
+    tagId: uuid("tag_id").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+  },
+  (t) => [
+    primaryKey({ name: "task_tags_pk", columns: [t.ownerId, t.taskId, t.tagId] }),
+    check("task_tags_owner_id_chk", sql`${t.ownerId} ~ '^[A-Za-z0-9._:-]{1,128}$'`),
+    foreignKey({
+      name: "task_tags_task_same_owner_fk",
+      columns: [t.ownerId, t.taskId],
+      foreignColumns: [tasks.ownerId, tasks.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "task_tags_tag_same_owner_fk",
+      columns: [t.ownerId, t.tagId],
+      foreignColumns: [tags.ownerId, tags.id],
+    }).onDelete("cascade"),
+    index("task_tags_owner_tag_idx").on(t.ownerId, t.tagId, t.taskId),
+  ],
+);
+
+export const stickyNotes = pgTable(
+  "sticky_notes",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    ownerId: text("owner_id").notNull(),
+    title: text("title").notNull(),
+    content: text("content").notNull().default(""),
+    color: text("color").notNull().default("yellow"),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+  },
+  (t) => [
+    unique("sticky_notes_owner_id_id_uq").on(t.ownerId, t.id),
+    check("sticky_notes_owner_id_chk", sql`${t.ownerId} ~ '^[A-Za-z0-9._:-]{1,128}$'`),
+    check("sticky_notes_title_chk", sql`char_length(btrim(${t.title})) BETWEEN 1 AND 120`),
+    check("sticky_notes_content_chk", sql`char_length(${t.content}) <= 5000`),
+    check(
+      "sticky_notes_color_chk",
+      sql`${t.color} IN ('coral','cyan','yellow','peach','lavender','green')`,
+    ),
+    check("sticky_notes_sort_order_chk", sql`${t.sortOrder} >= 0`),
+    index("sticky_notes_owner_sort_idx").on(
+      t.ownerId,
+      t.sortOrder.asc(),
+      t.createdAt.asc(),
+      t.id.asc(),
+    ),
+  ],
+);
+
 export const drizzleSchema = {
   taskStatusEnum,
   taskPriorityEnum,
@@ -347,6 +454,10 @@ export const drizzleSchema = {
   pendingActions,
   agentRuns,
   toolExecutions,
+  lists,
+  tags,
+  taskTags,
+  stickyNotes,
 } as const;
 
 export type DrizzleSchema = typeof drizzleSchema;

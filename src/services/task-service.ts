@@ -7,6 +7,7 @@ import {
   type ProjectId,
   type TaskId,
 } from "@/domain/ids";
+import type { TaskCountsSummary } from "@/domain/organization";
 import type { TaskPriority, TaskSortField, TaskStatus, TaskViewFilter } from "@/domain/task";
 import { ConflictError, NotFoundError, ValidationError } from "@/infrastructure/errors";
 import type { Logger } from "@/infrastructure/logger";
@@ -71,6 +72,8 @@ export interface ListTasksServiceQuery {
   readonly dueBefore?: string;
   readonly dueAfter?: string;
   readonly parentTaskId?: TaskId | null;
+  readonly projectId?: ProjectId | null;
+  readonly tagId?: string;
   readonly sortBy?: TaskSortField;
   readonly sortOrder?: "asc" | "desc";
   readonly cursor?: string;
@@ -83,6 +86,8 @@ export interface GetPendingTasksServiceQuery {
   readonly dueBefore?: string;
   readonly dueAfter?: string;
   readonly parentTaskId?: TaskId | null;
+  readonly projectId?: ProjectId | null;
+  readonly tagId?: string;
   readonly sortBy?: TaskSortField;
   readonly sortOrder?: "asc" | "desc";
   readonly cursor?: string;
@@ -218,6 +223,13 @@ export class TaskService {
           : parsed.parentTaskId === null
             ? null
             : asTaskId(parsed.parentTaskId),
+      projectId:
+        parsed.projectId === undefined
+          ? undefined
+          : parsed.projectId === null
+            ? null
+            : asProjectId(parsed.projectId),
+      tagId: parsed.tagId,
       nowIso,
       timezone,
     });
@@ -227,6 +239,14 @@ export class TaskService {
       nextCursor: page.nextCursor,
       totalCount: page.totalCount,
     };
+  }
+
+  async countSummary(ctx: ServiceContext): Promise<TaskCountsSummary> {
+    const { ownerId, timezone } = assertValidServiceContext(ctx);
+    return this.taskRepository.countSummary(ownerId, {
+      nowIso: this.clock.nowIso(),
+      timezone,
+    });
   }
 
   async getPending(
@@ -251,6 +271,13 @@ export class TaskService {
           : parsed.parentTaskId === null
             ? null
             : asTaskId(parsed.parentTaskId),
+      projectId:
+        parsed.projectId === undefined
+          ? undefined
+          : parsed.projectId === null
+            ? null
+            : asProjectId(parsed.projectId),
+      tagId: parsed.tagId,
       nowIso,
       timezone,
     });

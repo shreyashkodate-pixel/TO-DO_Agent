@@ -66,6 +66,7 @@ function makeDeps(
     create: vi.fn(),
     findById: vi.fn(),
     list: vi.fn(),
+    countSummary: vi.fn(),
     update: vi.fn(),
     softDelete: vi.fn(),
     restore: vi.fn(),

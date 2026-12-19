@@ -5,6 +5,7 @@ import {
   type OwnerId,
   type TaskId,
 } from "@/domain/ids";
+import type { TaskCountsSummary, TaskTagLink } from "@/domain/organization";
 import type { PendingAction } from "@/domain/pending-action";
 import {
   createTaskEntity,
@@ -233,6 +234,67 @@ export class InMemoryTaskRepository implements TaskRepository {
     });
   }
 
+  async countSummary(
+    ownerId: OwnerId,
+    options: { readonly nowIso?: string; readonly timezone?: string } = {},
+  ): Promise<TaskCountsSummary> {
+    const timezone = options.timezone ?? "UTC";
+    try {
+      assertValidIanaTimezone(timezone);
+    } catch (err) {
+      throw new ValidationError(err instanceof Error ? err.message : "Invalid timezone.");
+    }
+    const nowIso = options.nowIso ?? new Date().toISOString();
+    const todayRange = getTimezoneDayRange(nowIso, timezone);
+    const endMs = Date.parse(todayRange.endExclusiveUtcIso);
+
+    return this.store.executeScoped((ctx) => {
+      const ownerTasks = ctx.listRecords<Task>("tasks", (t) => t.ownerId === ownerId);
+      let today = 0;
+      let upcoming = 0;
+      let inbox = 0;
+      let activeTotal = 0;
+      let completed = 0;
+      let trash = 0;
+      const byList: Record<string, number> = {};
+
+      for (const t of ownerTasks) {
+        if (t.deletedAt !== null) {
+          trash += 1;
+          continue;
+        }
+        activeTotal += 1;
+        if (t.status === "COMPLETED") {
+          completed += 1;
+          continue;
+        }
+        const targetIso = t.scheduledStartAt ?? t.dueAt;
+        if (!targetIso) {
+          inbox += 1;
+        } else {
+          upcoming += 1;
+          const ms = Date.parse(targetIso);
+          if (!Number.isNaN(ms) && ms < endMs) {
+            today += 1;
+          }
+        }
+        if (t.projectId !== null) {
+          byList[t.projectId] = (byList[t.projectId] ?? 0) + 1;
+        }
+      }
+
+      return {
+        today,
+        upcoming,
+        inbox,
+        tasks: activeTotal,
+        completed,
+        trash,
+        byList,
+      };
+    });
+  }
+
   async findById(
     ownerId: OwnerId,
     taskId: TaskId,
@@ -360,6 +422,9 @@ export class InMemoryTaskRepository implements TaskRepository {
       if (query.parentTaskId !== undefined && record.parentTaskId !== query.parentTaskId) {
         return false;
       }
+      if (query.projectId !== undefined && record.projectId !== query.projectId) {
+        return false;
+      }
       if (dueBeforeMs !== null) {
         if (record.dueAt === null || Date.parse(record.dueAt) > dueBeforeMs) {
           return false;
@@ -383,7 +448,18 @@ export class InMemoryTaskRepository implements TaskRepository {
     };
 
     return this.store.executeScoped((ctx) => {
-      const matched = ctx.listRecords<Task>("tasks", predicate);
+      let taggedTaskIds: Set<string> | null = null;
+      if (query.tagId !== undefined) {
+        const links = ctx.listRecords<TaskTagLink>(
+          "taskTags",
+          (l) => l.ownerId === ownerId && l.tagId === query.tagId,
+        );
+        taggedTaskIds = new Set(links.map((l) => l.taskId));
+      }
+      const matched = ctx.listRecords<Task>(
+        "tasks",
+        (record) => predicate(record) && (taggedTaskIds === null || taggedTaskIds.has(record.id)),
+      );
       matched.sort((a, b) => compareTasks(a, b, sortBy, sortOrder));
 
       let afterCursor = matched;

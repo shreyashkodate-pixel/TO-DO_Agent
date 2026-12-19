@@ -10,6 +10,11 @@ import {
   type DrizzleUnitOfWorkHooks,
   type PostgresClientHandle,
 } from "@/repositories/drizzle";
+import type {
+  ListRepository,
+  StickyNoteRepository,
+  TagRepository,
+} from "@/repositories/organization-repository";
 import type { PendingActionRepository } from "@/repositories/pending-action-repository";
 import type { TaskRepository } from "@/repositories/task-repository";
 import type { UnitOfWork } from "@/repositories/unit-of-work";
@@ -17,6 +22,14 @@ import { ConfirmationService, createConfirmationService } from "./confirmation-s
 import { ConversationService, createConversationService } from "./conversation-service";
 import { createExecutionTraceService, ExecutionTraceService } from "./execution-trace-service";
 import { createInMemoryServicesRuntime } from "./in-memory-runtime";
+import {
+  createListService,
+  createStickyNoteService,
+  createTagService,
+  ListService,
+  StickyNoteService,
+  TagService,
+} from "./organization-service";
 import type { ServiceClock } from "./service-context";
 import { createTaskService, TaskService } from "./task-service";
 
@@ -33,10 +46,16 @@ export interface ServicesRuntime {
   readonly conversationRepository: ConversationRepository;
   readonly pendingActionRepository: PendingActionRepository;
   readonly agentRunRepository: AgentRunRepository;
+  readonly listRepository: ListRepository;
+  readonly tagRepository: TagRepository;
+  readonly stickyNoteRepository: StickyNoteRepository;
   readonly taskService: TaskService;
   readonly conversationService: ConversationService;
   readonly confirmationService: ConfirmationService;
   readonly executionTraceService: ExecutionTraceService;
+  readonly listService: ListService;
+  readonly tagService: TagService;
+  readonly stickyNoteService: StickyNoteService;
   readonly clock: ServiceClock;
   readonly postgresClient?: PostgresClientHandle;
   checkReadiness(): Promise<StorageReadinessResult>;
@@ -107,6 +126,14 @@ export function createPostgresServicesRuntime(
     logger: options.logger,
   });
 
+  const listService = createListService(bundle.listRepository, bundle.unitOfWork, clock);
+  const tagService = createTagService(bundle.tagRepository, bundle.unitOfWork, clock);
+  const stickyNoteService = createStickyNoteService(
+    bundle.stickyNoteRepository,
+    bundle.unitOfWork,
+    clock,
+  );
+
   return {
     storageMode: "postgres",
     unitOfWork: bundle.unitOfWork,
@@ -114,10 +141,16 @@ export function createPostgresServicesRuntime(
     conversationRepository: bundle.conversationRepository,
     pendingActionRepository: bundle.pendingActionRepository,
     agentRunRepository: bundle.agentRunRepository,
+    listRepository: bundle.listRepository,
+    tagRepository: bundle.tagRepository,
+    stickyNoteRepository: bundle.stickyNoteRepository,
     taskService,
     conversationService,
     confirmationService,
     executionTraceService,
+    listService,
+    tagService,
+    stickyNoteService,
     clock,
     postgresClient: pgClient,
     async checkReadiness(): Promise<StorageReadinessResult> {

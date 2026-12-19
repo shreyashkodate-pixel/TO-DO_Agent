@@ -10,7 +10,13 @@ import {
   toLocalDatetimeInputValue,
 } from "@/lib/frontend/tasks/task-formatting";
 import { TASK_PRIORITIES, type TaskDto, type TaskPriority } from "@/lib/frontend/types";
-import { SEEDED_V2_LISTS, SEEDED_V2_TAGS } from "@/lib/frontend/v2-presentation-state";
+import {
+  useLists,
+  useOrganizationMutations,
+  useTags,
+  useTaskTags,
+} from "@/lib/frontend/hooks/use-organization";
+import { LIST_COLOR_SWATCHES } from "@/lib/frontend/v2-presentation-state";
 
 export interface TaskDetailPanelProps {
   readonly task: TaskDto | null;
@@ -48,8 +54,13 @@ function TaskDetailPanelEditor({
   const [projectId, setProjectId] = useState<string>(task.projectId ?? "");
   const [dueLocal, setDueLocal] = useState(toLocalDatetimeInputValue(task.dueAt));
   const [priority, setPriority] = useState<TaskPriority>(task.priority);
-  // Temporary in-memory presentation tags per PO Section 4 (no localStorage)
-  const [selectedTagIds, setSelectedTagIds] = useState<readonly string[]>(["tag-1"]);
+  const listsQuery = useLists();
+  const tagsQuery = useTags();
+  const taskTagsQuery = useTaskTags(task.id);
+  const { attachTaskTag, detachTaskTag } = useOrganizationMutations();
+  const availableLists = listsQuery.data ?? [];
+  const availableTags = tagsQuery.data ?? [];
+  const selectedTagIds = (taskTagsQuery.data ?? []).map((t) => t.id);
 
   const [subtaskTitle, setSubtaskTitle] = useState("");
   const [addingSubtask, setAddingSubtask] = useState(false);
@@ -133,10 +144,16 @@ function TaskDetailPanelEditor({
     }
   };
 
-  const toggleTag = (tagId: string) => {
-    setSelectedTagIds((prev) =>
-      prev.includes(tagId) ? prev.filter((id) => id !== tagId) : [...prev, tagId],
-    );
+  const toggleTag = async (tagId: string) => {
+    try {
+      if (selectedTagIds.includes(tagId)) {
+        await detachTaskTag(task.id, tagId);
+      } else {
+        await attachTaskTag(task.id, tagId);
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Could not update task tags.");
+    }
   };
 
   return (
@@ -232,7 +249,7 @@ function TaskDetailPanelEditor({
             className="h-8 rounded-[7px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 text-[12px] text-[var(--fg-primary)]"
           >
             <option value="">None</option>
-            {SEEDED_V2_LISTS.map((l) => (
+            {availableLists.map((l) => (
               <option key={l.id} value={l.id}>
                 {l.name}
               </option>
@@ -270,26 +287,34 @@ function TaskDetailPanelEditor({
 
           <span className="text-[var(--fg-secondary)]">Tags</span>
           <div className="flex flex-wrap gap-1.5">
-            {SEEDED_V2_TAGS.map((tag) => {
-              const active = selectedTagIds.includes(tag.id);
-              return (
-                <button
-                  key={tag.id}
-                  type="button"
-                  onClick={() => toggleTag(tag.id)}
-                  aria-pressed={active}
-                  className={cn(
-                    "cursor-pointer rounded-[5px] border px-2 py-0.5 text-[11px] font-medium transition-colors",
-                    active
-                      ? "border-transparent ring-1 ring-[var(--border-strong)]"
-                      : "border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--fg-secondary)]",
-                  )}
-                  style={active ? { backgroundColor: tag.bgHex, color: tag.fgHex } : undefined}
-                >
-                  {tag.name}
-                </button>
-              );
-            })}
+            {availableTags.length === 0 ? (
+              <span className="text-[11px] text-[var(--fg-muted)]">No tags yet</span>
+            ) : (
+              availableTags.map((tag) => {
+                const active = selectedTagIds.includes(tag.id);
+                const swatch =
+                  LIST_COLOR_SWATCHES.find((s) => s.id === tag.color) ?? LIST_COLOR_SWATCHES[0]!;
+                return (
+                  <button
+                    key={tag.id}
+                    type="button"
+                    onClick={() => void toggleTag(tag.id)}
+                    aria-pressed={active}
+                    className={cn(
+                      "cursor-pointer rounded-[5px] border px-2 py-0.5 text-[11px] font-medium transition-colors",
+                      active
+                        ? "border-transparent ring-1 ring-[var(--border-strong)]"
+                        : "border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--fg-secondary)]",
+                    )}
+                    style={
+                      active ? { backgroundColor: swatch.pillBg, color: swatch.pillFg } : undefined
+                    }
+                  >
+                    {tag.name}
+                  </button>
+                );
+              })
+            )}
           </div>
         </div>
 

@@ -19,6 +19,13 @@ export async function GET(request: Request): Promise<Response> {
           : parsedQuery.parentTaskId === null
             ? null
             : asTaskId(parsedQuery.parentTaskId),
+      projectId:
+        parsedQuery.projectId === undefined
+          ? undefined
+          : parsedQuery.projectId === null
+            ? null
+            : asProjectId(parsedQuery.projectId),
+      tagId: parsedQuery.tagId,
     });
 
     return jsonSuccess(page.items, {

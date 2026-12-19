@@ -74,10 +74,54 @@ export interface TaskListQueryParams {
   readonly dueBefore?: string;
   readonly dueAfter?: string;
   readonly parentTaskId?: string | null;
+  readonly projectId?: string | null;
+  readonly tagId?: string;
   readonly sortBy?: TaskSortField;
   readonly sortOrder?: SortOrder;
   readonly cursor?: string;
   readonly limit?: number;
+}
+
+export type PastelColorTokenDto = "coral" | "cyan" | "yellow" | "peach" | "lavender" | "green";
+
+export interface TaskCountsSummaryDto {
+  readonly today: number;
+  readonly upcoming: number;
+  readonly inbox: number;
+  readonly tasks: number;
+  readonly completed: number;
+  readonly trash: number;
+  readonly byList: Readonly<Record<string, number>>;
+}
+
+export interface ListDto {
+  readonly id: string;
+  readonly ownerId: string;
+  readonly name: string;
+  readonly color: PastelColorTokenDto;
+  readonly sortOrder: number;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+export interface TagDto {
+  readonly id: string;
+  readonly ownerId: string;
+  readonly name: string;
+  readonly color: PastelColorTokenDto;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+export interface StickyNoteDto {
+  readonly id: string;
+  readonly ownerId: string;
+  readonly title: string;
+  readonly content: string;
+  readonly color: PastelColorTokenDto;
+  readonly sortOrder: number;
+  readonly createdAt: string;
+  readonly updatedAt: string;
 }
 
 export interface PaginationMeta {

@@ -29,19 +29,23 @@ function compileSql(fragment: Parameters<PgDialect["sqlToQuery"]>[0]): string {
 }
 
 describe("WP-2C Physical P0 Schema, Constraints & Indexes", () => {
-  it("exposes exactly the 6 approved P0 tables and 7 enums, with zero deferred P1 or idempotency_records tables", () => {
+  it("exposes all 10 approved tables (6 P0 + 4 WP-4C) and 7 enums", () => {
     const schemaKeys = Object.keys(drizzleSchema).sort();
     expect(schemaKeys).toEqual([
       "agentRunStatusEnum",
       "agentRuns",
       "conversations",
+      "lists",
       "messageRoleEnum",
       "messages",
       "pendingActionStatusEnum",
       "pendingActionTypeEnum",
       "pendingActions",
+      "stickyNotes",
+      "tags",
       "taskPriorityEnum",
       "taskStatusEnum",
+      "taskTags",
       "tasks",
       "toolExecutionStatusEnum",
       "toolExecutions",
@@ -136,6 +140,7 @@ describe("WP-2C Physical P0 Schema, Constraints & Indexes", () => {
       "tasks_active_created_idx",
       "tasks_due_asc_idx",
       "tasks_due_desc_idx",
+      "tasks_owner_active_project_idx",
       "tasks_owner_deleted_status_updated_idx",
       "tasks_parent_task_idx",
       "tasks_scheduled_start_idx",

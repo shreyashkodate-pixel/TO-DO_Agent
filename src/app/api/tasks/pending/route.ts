@@ -1,5 +1,5 @@
 import { jsonSuccess, withAuthenticatedApi } from "@/app/api/_lib/route-handler";
-import { asTaskId } from "@/domain/ids";
+import { asProjectId, asTaskId } from "@/domain/ids";
 import { parsePendingTasksSearchParams } from "@/validation/api";
 
 export async function GET(request: Request): Promise<Response> {
@@ -15,6 +15,12 @@ export async function GET(request: Request): Promise<Response> {
           : parsedQuery.parentTaskId === null
             ? null
             : asTaskId(parsedQuery.parentTaskId),
+      projectId:
+        parsedQuery.projectId === undefined
+          ? undefined
+          : parsedQuery.projectId === null
+            ? null
+            : asProjectId(parsedQuery.projectId),
     });
 
     return jsonSuccess(page.items, {

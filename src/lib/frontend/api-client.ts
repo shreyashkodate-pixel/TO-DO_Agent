@@ -7,11 +7,16 @@ import type {
   ConversationDto,
   CreateTaskPayload,
   HealthDto,
+  ListDto,
   PaginationMeta,
+  PastelColorTokenDto,
   PatchTaskPayload,
   PendingActionDto,
   PurgeInitiatedDto,
   ReadyDto,
+  StickyNoteDto,
+  TagDto,
+  TaskCountsSummaryDto,
   TaskDto,
   TaskListQueryParams,
 } from "./types";
@@ -168,6 +173,10 @@ export function buildTaskQueryString(params: TaskListQueryParams = {}): string {
   if (params.parentTaskId !== undefined) {
     search.set("parentTaskId", params.parentTaskId === null ? "null" : params.parentTaskId);
   }
+  if (params.projectId !== undefined) {
+    search.set("projectId", params.projectId === null ? "null" : params.projectId);
+  }
+  if (params.tagId !== undefined) search.set("tagId", params.tagId);
   if (params.sortBy !== undefined) search.set("sortBy", params.sortBy);
   if (params.sortOrder !== undefined) search.set("sortOrder", params.sortOrder);
   if (params.cursor !== undefined) search.set("cursor", params.cursor);
@@ -413,5 +422,117 @@ export const karyaApi = {
       `/api/conversations/${encodeURIComponent(conversationId)}${qs}`,
       { method: "GET" },
     );
+  },
+
+  getTaskCounts(): Promise<TaskCountsSummaryDto> {
+    return apiFetch<TaskCountsSummaryDto>("/api/tasks/counts", { method: "GET" });
+  },
+
+  listLists(): Promise<ListDto[]> {
+    return apiFetch<ListDto[]>("/api/lists", { method: "GET" });
+  },
+
+  createList(payload: {
+    readonly id?: string;
+    readonly name: string;
+    readonly color?: PastelColorTokenDto;
+    readonly sortOrder?: number;
+  }): Promise<ListDto> {
+    return apiFetch<ListDto>("/api/lists", { method: "POST", body: payload });
+  },
+
+  updateList(
+    listId: string,
+    payload: {
+      readonly name?: string;
+      readonly color?: PastelColorTokenDto;
+      readonly sortOrder?: number;
+    },
+  ): Promise<ListDto> {
+    return apiFetch<ListDto>(`/api/lists/${encodeURIComponent(listId)}`, {
+      method: "PATCH",
+      body: payload,
+    });
+  },
+
+  deleteList(listId: string): Promise<{ readonly deleted: boolean; readonly id: string }> {
+    return apiFetch(`/api/lists/${encodeURIComponent(listId)}`, { method: "DELETE" });
+  },
+
+  listTags(): Promise<TagDto[]> {
+    return apiFetch<TagDto[]>("/api/tags", { method: "GET" });
+  },
+
+  createTag(payload: {
+    readonly name: string;
+    readonly color?: PastelColorTokenDto;
+  }): Promise<TagDto> {
+    return apiFetch<TagDto>("/api/tags", { method: "POST", body: payload });
+  },
+
+  updateTag(
+    tagId: string,
+    payload: { readonly name?: string; readonly color?: PastelColorTokenDto },
+  ): Promise<TagDto> {
+    return apiFetch<TagDto>(`/api/tags/${encodeURIComponent(tagId)}`, {
+      method: "PATCH",
+      body: payload,
+    });
+  },
+
+  deleteTag(tagId: string): Promise<{ readonly deleted: boolean; readonly id: string }> {
+    return apiFetch(`/api/tags/${encodeURIComponent(tagId)}`, { method: "DELETE" });
+  },
+
+  listTaskTags(taskId: string): Promise<TagDto[]> {
+    return apiFetch<TagDto[]>(`/api/tasks/${encodeURIComponent(taskId)}/tags`, { method: "GET" });
+  },
+
+  attachTaskTag(taskId: string, tagId: string): Promise<TagDto[]> {
+    return apiFetch<TagDto[]>(`/api/tasks/${encodeURIComponent(taskId)}/tags`, {
+      method: "POST",
+      body: { tagId },
+    });
+  },
+
+  detachTaskTag(
+    taskId: string,
+    tagId: string,
+  ): Promise<{ readonly removed: boolean; readonly taskId: string; readonly tagId: string }> {
+    return apiFetch(`/api/tasks/${encodeURIComponent(taskId)}/tags/${encodeURIComponent(tagId)}`, {
+      method: "DELETE",
+    });
+  },
+
+  listStickyNotes(): Promise<StickyNoteDto[]> {
+    return apiFetch<StickyNoteDto[]>("/api/sticky-notes", { method: "GET" });
+  },
+
+  createStickyNote(payload: {
+    readonly title: string;
+    readonly content?: string;
+    readonly color?: PastelColorTokenDto;
+    readonly sortOrder?: number;
+  }): Promise<StickyNoteDto> {
+    return apiFetch<StickyNoteDto>("/api/sticky-notes", { method: "POST", body: payload });
+  },
+
+  updateStickyNote(
+    noteId: string,
+    payload: {
+      readonly title?: string;
+      readonly content?: string;
+      readonly color?: PastelColorTokenDto;
+      readonly sortOrder?: number;
+    },
+  ): Promise<StickyNoteDto> {
+    return apiFetch<StickyNoteDto>(`/api/sticky-notes/${encodeURIComponent(noteId)}`, {
+      method: "PATCH",
+      body: payload,
+    });
+  },
+
+  deleteStickyNote(noteId: string): Promise<{ readonly deleted: boolean; readonly id: string }> {
+    return apiFetch(`/api/sticky-notes/${encodeURIComponent(noteId)}`, { method: "DELETE" });
   },
 };

@@ -105,6 +105,7 @@ jobs:
           echo "Applying drizzle migrations in order..."
           psql -v ON_ERROR_STOP=1 -f drizzle/0000_p0_core_schema.sql
           psql -v ON_ERROR_STOP=1 -f drizzle/0001_pg15_composite_fk_and_rls.sql
+          psql -v ON_ERROR_STOP=1 -f drizzle/0002_wp4c_lists_tags_sticky_notes.sql
 
           echo "Generating ephemeral CI-only credentials..."
           MIGRATOR_PW="$(openssl rand -hex 24)"
@@ -126,19 +127,19 @@ jobs:
           REVOKE "app_migrator" FROM "app_runtime";
           SQL
 
-          echo "Verifying FORCE ROW LEVEL SECURITY on all 6 P0 tables..."
+          echo "Verifying FORCE ROW LEVEL SECURITY on all 10 tables (6 P0 + 4 WP-4C)..."
           FORCE_RLS_COUNT="$(psql -Atc "
             SELECT count(*)
             FROM pg_class c
             JOIN pg_namespace n ON n.oid = c.relnamespace
             WHERE n.nspname = 'public'
-              AND c.relname IN ('tasks', 'conversations', 'messages', 'pending_actions', 'agent_runs', 'tool_executions')
+              AND c.relname IN ('tasks', 'conversations', 'messages', 'pending_actions', 'agent_runs', 'tool_executions', 'lists', 'tags', 'task_tags', 'sticky_notes')
               AND c.relrowsecurity = true
               AND c.relforcerowsecurity = true;
           ")"
           echo "Tables with ENABLE + FORCE RLS: ${FORCE_RLS_COUNT}"
-          if [ "${FORCE_RLS_COUNT}" != "6" ]; then
-            echo "ERROR: Expected 6 P0 tables with ENABLE + FORCE RLS, found ${FORCE_RLS_COUNT}"
+          if [ "${FORCE_RLS_COUNT}" != "10" ]; then
+            echo "ERROR: Expected 10 tables with ENABLE + FORCE RLS, found ${FORCE_RLS_COUNT}"
             exit 1
           fi
 

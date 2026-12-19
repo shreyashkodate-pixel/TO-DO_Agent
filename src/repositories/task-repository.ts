@@ -1,4 +1,5 @@
 import type { OwnerId, PendingActionId, ProjectId, TaskId } from "@/domain/ids";
+import type { TaskCountsSummary } from "@/domain/organization";
 import type { Task, TaskPriority, TaskSortField, TaskStatus, TaskViewFilter } from "@/domain/task";
 
 export interface CreateTaskRecordInput {
@@ -36,6 +37,8 @@ export interface TaskListQuery {
   readonly dueBefore?: string;
   readonly dueAfter?: string;
   readonly parentTaskId?: TaskId | null;
+  readonly projectId?: ProjectId | null;
+  readonly tagId?: string;
   readonly sortBy?: TaskSortField;
   readonly sortOrder?: "asc" | "desc";
   readonly cursor?: string;
@@ -65,6 +68,10 @@ export interface TaskRepository {
     options?: { readonly includeDeleted?: boolean },
   ): Promise<Task | null>;
   list(ownerId: OwnerId, query?: TaskListQuery): Promise<TaskListPage>;
+  countSummary(
+    ownerId: OwnerId,
+    options?: { readonly nowIso?: string; readonly timezone?: string },
+  ): Promise<TaskCountsSummary>;
   update(
     ownerId: OwnerId,
     taskId: TaskId,

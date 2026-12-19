@@ -68,12 +68,24 @@ describe("WP-R4 Organization Workspaces (Calendar, Lists, Sticky Wall)", () => {
   });
 
   it("renders Sticky Wall pastel notes and promotes a note into a real task", async () => {
+    vi.spyOn(karyaApi, "listStickyNotes").mockResolvedValue([
+      {
+        id: "note-1",
+        ownerId: "user-1",
+        title: "Social Media",
+        content: "Plan Q1 campaign posts",
+        color: "yellow",
+        sortOrder: 0,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      },
+    ]);
     const createSpy = vi
       .spyOn(karyaApi, "createTask")
       .mockResolvedValue(makeTask({ id: "from-note", title: "Social Media" }));
 
     renderWithProviders(<StickyWallWorkspace />);
-    expect(screen.getByText("Social Media")).toBeInTheDocument();
+    expect(await screen.findByText("Social Media")).toBeInTheDocument();
 
     const turnButtons = screen.getAllByRole("button", { name: /Turn into task/i });
     fireEvent.click(turnButtons[0]!);
@@ -83,17 +95,27 @@ describe("WP-R4 Organization Workspaces (Calendar, Lists, Sticky Wall)", () => {
     });
   });
 
-  it("renders ListWorkspace filtered by projectId", async () => {
-    vi.spyOn(karyaApi, "listTasks").mockResolvedValue({
-      items: [
-        makeTask({ id: "w1", projectId: "work", title: "Work task" }),
-        makeTask({ id: "p1", projectId: "personal", title: "Personal task" }),
-      ],
-      pagination: { nextCursor: null, totalCount: 2, limit: 100 },
+  it("renders ListWorkspace filtered server-side by projectId", async () => {
+    vi.spyOn(karyaApi, "listLists").mockResolvedValue([
+      {
+        id: "work",
+        ownerId: "user-1",
+        name: "Work",
+        color: "cyan",
+        sortOrder: 0,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      },
+    ]);
+    const listSpy = vi.spyOn(karyaApi, "listTasks").mockResolvedValue({
+      items: [makeTask({ id: "w1", projectId: "work", title: "Work task" })],
+      pagination: { nextCursor: null, totalCount: 1, limit: 50 },
     });
 
     renderWithProviders(<ListWorkspace listId="work" />);
     expect(await screen.findByText("Work task")).toBeInTheDocument();
-    expect(screen.queryByText("Personal task")).not.toBeInTheDocument();
+    expect(listSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ view: "all", projectId: "work", limit: 50 }),
+    );
   });
 });

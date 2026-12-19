@@ -1,5 +1,6 @@
 "use client";
 
+import { useCallback, useState } from "react";
 import useSWR, { useSWRConfig } from "swr";
 import { ApiClientError, buildTaskQueryString, karyaApi } from "@/lib/frontend/api-client";
 import type { TaskPageResult } from "@/lib/frontend/api-client";
@@ -30,6 +31,95 @@ export function useTaskList(
 ) {
   const key = options.paused ? null : buildTasksSwrKey(params);
   return useSWR<TaskPageResult, ApiClientError>(key, () => karyaApi.listTasks(params));
+}
+
+/**
+ * Cursor-paginated SWR task loader accumulating pages without duplicates (removes 100-task cap).
+ */
+export function usePaginatedTaskList(
+  params: Omit<TaskListQueryParams, "cursor"> = {},
+  options: { readonly paused?: boolean } = {},
+) {
+  const baseKey = buildTasksSwrKey({ ...params, cursor: undefined });
+  const firstPage = useSWR<TaskPageResult, ApiClientError>(options.paused ? null : baseKey, () =>
+    karyaApi.listTasks({ ...params, cursor: undefined }),
+  );
+  const [extraState, setExtraState] = useState<{
+    readonly key: string;
+    readonly items: readonly TaskDto[];
+    readonly nextCursor: string | null;
+    readonly hasCustomCursor: boolean;
+    readonly error: ApiClientError | null;
+  }>({
+    key: baseKey,
+    items: [],
+    nextCursor: null,
+    hasCustomCursor: false,
+    error: null,
+  });
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+
+  const activeExtra =
+    extraState.key === baseKey
+      ? extraState
+      : { key: baseKey, items: [], nextCursor: null, hasCustomCursor: false, error: null };
+  const effectiveNextCursor = activeExtra.hasCustomCursor
+    ? activeExtra.nextCursor
+    : (firstPage.data?.pagination.nextCursor ?? null);
+
+  const loadMore = useCallback(async () => {
+    if (!effectiveNextCursor || isLoadingMore) {
+      return;
+    }
+    setIsLoadingMore(true);
+    try {
+      const page = await karyaApi.listTasks({ ...params, cursor: effectiveNextCursor });
+      setExtraState((prev) => ({
+        key: baseKey,
+        items: prev.key === baseKey ? [...prev.items, ...page.items] : [...page.items],
+        nextCursor: page.pagination.nextCursor,
+        hasCustomCursor: true,
+        error: null,
+      }));
+    } catch (err) {
+      setExtraState((prev) => ({
+        key: baseKey,
+        items: prev.key === baseKey ? prev.items : [],
+        nextCursor: effectiveNextCursor,
+        hasCustomCursor: true,
+        error: normalizeError(err),
+      }));
+    } finally {
+      setIsLoadingMore(false);
+    }
+  }, [baseKey, effectiveNextCursor, isLoadingMore, params]);
+
+  const seenIds = new Set<string>();
+  const items: TaskDto[] = [];
+  for (const item of firstPage.data?.items ?? []) {
+    if (!seenIds.has(item.id)) {
+      seenIds.add(item.id);
+      items.push(item);
+    }
+  }
+  for (const item of activeExtra.items) {
+    if (!seenIds.has(item.id)) {
+      seenIds.add(item.id);
+      items.push(item);
+    }
+  }
+
+  return {
+    items,
+    totalCount: firstPage.data?.pagination.totalCount ?? items.length,
+    nextCursor: effectiveNextCursor,
+    hasMore: effectiveNextCursor !== null,
+    isLoading: firstPage.isLoading,
+    isLoadingMore,
+    error: activeExtra.error ?? firstPage.error,
+    loadMore,
+    mutate: firstPage.mutate,
+  };
 }
 
 export function usePendingTasks(

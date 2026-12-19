@@ -66,6 +66,13 @@ const strictNullableParentTaskIdQuerySchema = z.preprocess((raw) => {
   return raw;
 }, boundedEntityIdSchema.nullable());
 
+const strictNullableProjectIdQuerySchema = z.preprocess((raw) => {
+  if (raw === "null") {
+    return null;
+  }
+  return raw;
+}, boundedEntityIdSchema.nullable());
+
 function urlSearchParamsToRecord(searchParams: URLSearchParams): Record<string, string | string[]> {
   const entries = new Map<string, string | string[]>();
 
@@ -92,6 +99,8 @@ const rawTaskListQueryHttpSchema = z.strictObject({
   dueBefore: z.string().optional(),
   dueAfter: z.string().optional(),
   parentTaskId: strictNullableParentTaskIdQuerySchema.optional(),
+  projectId: strictNullableProjectIdQuerySchema.optional(),
+  tagId: boundedEntityIdSchema.optional(),
   sortBy: z.enum(TASK_SORT_FIELDS).optional(),
   sortOrder: z.enum(["asc", "desc"]).optional(),
   cursor: nonEmptyTrimmedString(512).optional(),
@@ -104,6 +113,8 @@ const rawPendingTasksQueryHttpSchema = z.strictObject({
   dueBefore: z.string().optional(),
   dueAfter: z.string().optional(),
   parentTaskId: strictNullableParentTaskIdQuerySchema.optional(),
+  projectId: strictNullableProjectIdQuerySchema.optional(),
+  tagId: boundedEntityIdSchema.optional(),
   sortBy: z.enum(TASK_SORT_FIELDS).optional(),
   sortOrder: z.enum(["asc", "desc"]).optional(),
   cursor: nonEmptyTrimmedString(512).optional(),

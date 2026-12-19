@@ -7,7 +7,16 @@ export const TOMBSTONE = Symbol("TOMBSTONE");
 export type Tombstone = typeof TOMBSTONE;
 
 export type TableName =
-  "tasks" | "conversations" | "messages" | "pendingActions" | "agentRuns" | "toolExecutions";
+  | "tasks"
+  | "conversations"
+  | "messages"
+  | "pendingActions"
+  | "agentRuns"
+  | "toolExecutions"
+  | "lists"
+  | "tags"
+  | "taskTags"
+  | "stickyNotes";
 
 export type TableKey = string;
 export type FrameState = "ACTIVE" | "CLOSING" | "CLOSED";

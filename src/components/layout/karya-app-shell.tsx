@@ -24,16 +24,14 @@ import { FloatingAssistant } from "@/components/agent/floating-assistant";
 import { ModeToggle } from "@/components/agent/mode-toggle";
 import { ConversationSessionProvider } from "@/lib/frontend/chat/conversation-session";
 import { cn } from "@/lib/frontend/cn";
-import { useTaskList } from "@/lib/frontend/hooks/use-tasks";
-import { findNavItemByPath, KARYA_NAV_ITEMS, type NavRouteId } from "@/lib/frontend/navigation";
 import {
-  LIST_COLOR_SWATCHES,
-  SEEDED_V2_LISTS,
-  SEEDED_V2_TAGS,
-  type KaryaListPresentation,
-  type KaryaTagPresentation,
-  type PastelToken,
-} from "@/lib/frontend/v2-presentation-state";
+  useLists,
+  useOrganizationMutations,
+  useTags,
+  useTaskCounts,
+} from "@/lib/frontend/hooks/use-organization";
+import { findNavItemByPath, KARYA_NAV_ITEMS, type NavRouteId } from "@/lib/frontend/navigation";
+import { LIST_COLOR_SWATCHES, type PastelToken } from "@/lib/frontend/v2-presentation-state";
 import { useWorkspaceMode } from "@/lib/frontend/workspace-mode";
 
 const LazyQuickCreateDialog = dynamic(
@@ -81,12 +79,44 @@ export function KaryaAppShell({ children }: KaryaAppShellProps) {
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [pendingPrompt, setPendingPrompt] = useState<string | null>(null);
 
-  // Temporary in-memory presentation state for Lists & Tags (no localStorage per PO Section 4)
-  const [lists, setLists] = useState<readonly KaryaListPresentation[]>(SEEDED_V2_LISTS);
+  const listsQuery = useLists();
+  const tagsQuery = useTags();
+  const countsQuery = useTaskCounts();
+  const { createList, createTag } = useOrganizationMutations();
+
+  const lists = useMemo(
+    () =>
+      (listsQuery.data ?? []).map((item) => {
+        const swatch =
+          LIST_COLOR_SWATCHES.find((s) => s.id === item.color) ?? LIST_COLOR_SWATCHES[1]!;
+        return {
+          ...item,
+          swatchHex: swatch.swatchHex,
+          pillBg: swatch.pillBg,
+          pillFg: swatch.pillFg,
+          sampleCount: 0,
+          href: `/lists/${encodeURIComponent(item.id)}`,
+        };
+      }),
+    [listsQuery.data],
+  );
+  const tags = useMemo(
+    () =>
+      (tagsQuery.data ?? []).map((item) => {
+        const swatch =
+          LIST_COLOR_SWATCHES.find((s) => s.id === item.color) ?? LIST_COLOR_SWATCHES[0]!;
+        return {
+          ...item,
+          bgHex: swatch.pillBg,
+          fgHex: swatch.pillFg,
+        };
+      }),
+    [tagsQuery.data],
+  );
+
   const [addingList, setAddingList] = useState(false);
   const [newListName, setNewListName] = useState("");
   const [newListColor, setNewListColor] = useState<PastelToken>("cyan");
-  const [tags, setTags] = useState<readonly KaryaTagPresentation[]>(SEEDED_V2_TAGS);
   const [addingTag, setAddingTag] = useState(false);
   const [newTagName, setNewTagName] = useState("");
 
@@ -102,44 +132,17 @@ export function KaryaAppShell({ children }: KaryaAppShellProps) {
     [],
   );
 
-  const allTasksQuery = useTaskList({ view: "all", limit: 100 });
-  const navCounts = useMemo(() => {
-    const items = allTasksQuery.data?.items ?? [];
-    const endOfToday = new Date();
-    endOfToday.setHours(23, 59, 59, 999);
-    const endMs = endOfToday.getTime();
-
-    let today = 0;
-    let upcoming = 0;
-    let inbox = 0;
-    const byList: Record<string, number> = {};
-
-    for (const t of items) {
-      if (t.status === "COMPLETED") continue;
-      const targetIso = t.scheduledStartAt ?? t.dueAt;
-      if (!targetIso) {
-        inbox += 1;
-      } else {
-        upcoming += 1;
-        const ms = Date.parse(targetIso);
-        if (!Number.isNaN(ms) && ms <= endMs) {
-          today += 1;
-        }
-      }
-      if (t.projectId) {
-        byList[t.projectId] = (byList[t.projectId] ?? 0) + 1;
-      }
-    }
-
-    return {
-      hasData: Boolean(allTasksQuery.data),
-      today,
-      upcoming,
-      inbox,
-      tasks: allTasksQuery.data?.pagination.totalCount ?? items.length,
-      byList,
-    };
-  }, [allTasksQuery.data]);
+  const navCounts = useMemo(
+    () => ({
+      hasData: Boolean(countsQuery.data),
+      today: countsQuery.data?.today ?? 0,
+      upcoming: countsQuery.data?.upcoming ?? 0,
+      inbox: countsQuery.data?.inbox ?? 0,
+      tasks: countsQuery.data?.tasks ?? 0,
+      byList: countsQuery.data?.byList ?? {},
+    }),
+    [countsQuery.data],
+  );
 
   // Keyboard shortcuts: Cmd/Ctrl+K for search/command bar, Escape closes Push-Back Menu
   useEffect(() => {
@@ -173,29 +176,20 @@ export function KaryaAppShell({ children }: KaryaAppShellProps) {
     return activeRoute.label;
   }, [pathname, lists, activeRoute.label]);
 
-  const handleAddList = (e: React.FormEvent) => {
+  const handleAddList = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = newListName.trim();
     if (!trimmed) return;
-    const slug = trimmed
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-|-$/g, "");
-    const swatchObj =
-      LIST_COLOR_SWATCHES.find((s) => s.id === newListColor) ?? LIST_COLOR_SWATCHES[1]!;
-    const next: KaryaListPresentation = {
-      id: slug || `list-${lists.length + 1}`,
-      name: trimmed,
-      color: newListColor,
-      swatchHex: swatchObj.swatchHex,
-      pillBg: swatchObj.pillBg,
-      pillFg: swatchObj.pillFg,
-      sampleCount: 0,
-      href: `/lists/${slug || `list-${lists.length + 1}`}`,
-    };
-    setLists((prev) => [...prev, next]);
-    setNewListName("");
-    setAddingList(false);
+    try {
+      await createList({
+        name: trimmed,
+        color: newListColor,
+      });
+      setNewListName("");
+      setAddingList(false);
+    } catch {
+      // Keep input open so user can retry on error
+    }
   };
 
   const handleDelegateFromCommandBar = (prompt: string) => {
@@ -443,25 +437,23 @@ export function KaryaAppShell({ children }: KaryaAppShellProps) {
 
               {addingTag ? (
                 <form
-                  onSubmit={(e) => {
+                  onSubmit={async (e) => {
                     e.preventDefault();
                     const trimmed = newTagName.trim();
                     if (!trimmed) return;
                     const swatch =
                       LIST_COLOR_SWATCHES[tags.length % LIST_COLOR_SWATCHES.length] ??
                       LIST_COLOR_SWATCHES[0]!;
-                    setTags((prev) => [
-                      ...prev,
-                      {
-                        id: `tag-${prev.length + 1}`,
+                    try {
+                      await createTag({
                         name: trimmed,
                         color: swatch.id,
-                        bgHex: swatch.pillBg,
-                        fgHex: swatch.pillFg,
-                      },
-                    ]);
-                    setNewTagName("");
-                    setAddingTag(false);
+                      });
+                      setNewTagName("");
+                      setAddingTag(false);
+                    } catch {
+                      // Keep input open on error
+                    }
                   }}
                   className="inline-flex items-center gap-1"
                 >

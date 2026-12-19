@@ -62,7 +62,8 @@ import {
   toNullableUtcIso,
   toUtcIso,
 } from "./pg-scope";
-import { pendingActions, tasks } from "./schema";
+import type { TaskCountsSummary } from "@/domain/organization";
+import { pendingActions, tasks, taskTags } from "./schema";
 
 const PRIORITY_RANK: Record<TaskPriority, number> = {
   LOW: 1,
@@ -378,6 +379,68 @@ export class DrizzleTaskRepository implements TaskRepository {
     });
   }
 
+  async countSummary(
+    ownerId: OwnerId,
+    options: { readonly nowIso?: string; readonly timezone?: string } = {},
+  ): Promise<TaskCountsSummary> {
+    const timezone = options.timezone ?? "UTC";
+    try {
+      assertValidIanaTimezone(timezone);
+    } catch (err) {
+      throw mapDomainErrorToAppError(err);
+    }
+    const nowIso = options.nowIso ?? new Date().toISOString();
+    const todayRange = getTimezoneDayRange(nowIso, timezone);
+    const todayEndDate = new Date(todayRange.endExclusiveUtcIso);
+
+    return this.scope.withOwner(ownerId, async (db) => {
+      const [totals] = await db
+        .select({
+          today: sql<number>`count(*) FILTER (WHERE ${tasks.deletedAt} IS NULL AND ${tasks.status} <> 'COMPLETED' AND coalesce(${tasks.scheduledStartAt}, ${tasks.dueAt}) IS NOT NULL AND coalesce(${tasks.scheduledStartAt}, ${tasks.dueAt}) < ${todayEndDate})::integer`,
+          upcoming: sql<number>`count(*) FILTER (WHERE ${tasks.deletedAt} IS NULL AND ${tasks.status} <> 'COMPLETED' AND coalesce(${tasks.scheduledStartAt}, ${tasks.dueAt}) IS NOT NULL)::integer`,
+          inbox: sql<number>`count(*) FILTER (WHERE ${tasks.deletedAt} IS NULL AND ${tasks.status} <> 'COMPLETED' AND coalesce(${tasks.scheduledStartAt}, ${tasks.dueAt}) IS NULL)::integer`,
+          tasks: sql<number>`count(*) FILTER (WHERE ${tasks.deletedAt} IS NULL)::integer`,
+          completed: sql<number>`count(*) FILTER (WHERE ${tasks.deletedAt} IS NULL AND ${tasks.status} = 'COMPLETED')::integer`,
+          trash: sql<number>`count(*) FILTER (WHERE ${tasks.deletedAt} IS NOT NULL)::integer`,
+        })
+        .from(tasks)
+        .where(eq(tasks.ownerId, ownerId));
+
+      const listRows = await db
+        .select({
+          projectId: tasks.projectId,
+          count: sql<number>`count(*)::integer`,
+        })
+        .from(tasks)
+        .where(
+          and(
+            eq(tasks.ownerId, ownerId),
+            isNull(tasks.deletedAt),
+            ne(tasks.status, "COMPLETED"),
+            isNotNull(tasks.projectId),
+          ),
+        )
+        .groupBy(tasks.projectId);
+
+      const byList: Record<string, number> = {};
+      for (const row of listRows) {
+        if (row.projectId !== null) {
+          byList[row.projectId] = row.count;
+        }
+      }
+
+      return {
+        today: totals?.today ?? 0,
+        upcoming: totals?.upcoming ?? 0,
+        inbox: totals?.inbox ?? 0,
+        tasks: totals?.tasks ?? 0,
+        completed: totals?.completed ?? 0,
+        trash: totals?.trash ?? 0,
+        byList,
+      };
+    });
+  }
+
   async findById(
     ownerId: OwnerId,
     taskId: TaskId,
@@ -509,6 +572,19 @@ export class DrizzleTaskRepository implements TaskRepository {
           query.parentTaskId === null
             ? isNull(tasks.parentTaskId)
             : eq(tasks.parentTaskId, query.parentTaskId),
+        );
+      }
+      if (query.projectId !== undefined) {
+        baseConditions.push(
+          query.projectId === null ? isNull(tasks.projectId) : eq(tasks.projectId, query.projectId),
+        );
+      }
+      if (query.tagId !== undefined) {
+        if (!isValidUuid(query.tagId)) {
+          return { items: [], nextCursor: null, totalCount: 0 };
+        }
+        baseConditions.push(
+          sql`EXISTS (SELECT 1 FROM ${taskTags} WHERE ${taskTags.ownerId} = ${ownerId} AND ${taskTags.taskId} = ${tasks.id} AND ${taskTags.tagId} = ${query.tagId})`,
         );
       }
       if (dueBeforeDate !== null) {

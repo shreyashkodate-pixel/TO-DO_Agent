@@ -110,6 +110,12 @@ export function createP0TaskTools(deps: P0TaskToolsDependencies): readonly ToolD
             : parsed.parentTaskId === null
               ? null
               : asTaskId(parsed.parentTaskId),
+        projectId:
+          parsed.projectId === undefined
+            ? undefined
+            : parsed.projectId === null
+              ? null
+              : asProjectId(parsed.projectId),
       });
     },
   };
@@ -279,6 +285,12 @@ export function createP0TaskTools(deps: P0TaskToolsDependencies): readonly ToolD
             : parsed.parentTaskId === null
               ? null
               : asTaskId(parsed.parentTaskId),
+        projectId:
+          parsed.projectId === undefined
+            ? undefined
+            : parsed.projectId === null
+              ? null
+              : asProjectId(parsed.projectId),
       });
     },
   };

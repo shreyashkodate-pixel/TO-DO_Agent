@@ -31,7 +31,7 @@ function collectImportedSpecifiers(absPath: string): string[] {
 describe("WP-1E architecture boundaries & phase isolation", () => {
   it("verifies actual imports across all src/app/api/** and composition files respect ESLint layer rules", () => {
     const apiFiles = listTypeScriptFiles("src/app/api");
-    expect(apiFiles.length).toBe(18);
+    expect(apiFiles.length).toBe(27);
 
     const allowedApiInternalPrefixes = [
       "@/app/api/",

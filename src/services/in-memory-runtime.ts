@@ -4,15 +4,33 @@ import type { AgentRunRepository } from "@/repositories/agent-run-repository";
 import type { ConversationRepository } from "@/repositories/conversation-repository";
 import { InMemoryAgentRunRepository } from "@/repositories/in-memory/in-memory-agent-run-repository";
 import { InMemoryConversationRepository } from "@/repositories/in-memory/in-memory-conversation-repository";
+import {
+  InMemoryListRepository,
+  InMemoryStickyNoteRepository,
+  InMemoryTagRepository,
+} from "@/repositories/in-memory/in-memory-organization-repositories";
 import { InMemoryPendingActionRepository } from "@/repositories/in-memory/in-memory-pending-action-repository";
 import { InMemoryStore, InMemoryUnitOfWork } from "@/repositories/in-memory/in-memory-store";
 import { InMemoryTaskRepository } from "@/repositories/in-memory/in-memory-task-repository";
+import type {
+  ListRepository,
+  StickyNoteRepository,
+  TagRepository,
+} from "@/repositories/organization-repository";
 import type { PendingActionRepository } from "@/repositories/pending-action-repository";
 import type { TaskRepository } from "@/repositories/task-repository";
 import type { UnitOfWork } from "@/repositories/unit-of-work";
 import { ConfirmationService, createConfirmationService } from "./confirmation-service";
 import { ConversationService, createConversationService } from "./conversation-service";
 import { createExecutionTraceService, ExecutionTraceService } from "./execution-trace-service";
+import {
+  createListService,
+  createStickyNoteService,
+  createTagService,
+  ListService,
+  StickyNoteService,
+  TagService,
+} from "./organization-service";
 import type { ServiceClock } from "./service-context";
 import { createTaskService, TaskService } from "./task-service";
 
@@ -32,10 +50,16 @@ export interface InMemoryServicesRuntime {
   readonly conversationRepository: ConversationRepository;
   readonly pendingActionRepository: PendingActionRepository;
   readonly agentRunRepository: AgentRunRepository;
+  readonly listRepository: ListRepository;
+  readonly tagRepository: TagRepository;
+  readonly stickyNoteRepository: StickyNoteRepository;
   readonly taskService: TaskService;
   readonly conversationService: ConversationService;
   readonly confirmationService: ConfirmationService;
   readonly executionTraceService: ExecutionTraceService;
+  readonly listService: ListService;
+  readonly tagService: TagService;
+  readonly stickyNoteService: StickyNoteService;
   readonly clock: ServiceClock;
 }
 
@@ -58,6 +82,9 @@ export function createInMemoryServicesRuntime(
   const conversationRepository = new InMemoryConversationRepository(store);
   const pendingActionRepository = new InMemoryPendingActionRepository(store);
   const agentRunRepository = new InMemoryAgentRunRepository(store);
+  const listRepository = new InMemoryListRepository(store);
+  const tagRepository = new InMemoryTagRepository(store);
+  const stickyNoteRepository = new InMemoryStickyNoteRepository(store);
 
   const taskService = createTaskService({
     taskRepository,
@@ -92,6 +119,10 @@ export function createInMemoryServicesRuntime(
     logger: options.logger,
   });
 
+  const listService = createListService(listRepository, unitOfWork, clock);
+  const tagService = createTagService(tagRepository, unitOfWork, clock);
+  const stickyNoteService = createStickyNoteService(stickyNoteRepository, unitOfWork, clock);
+
   return {
     store,
     unitOfWork,
@@ -99,10 +130,16 @@ export function createInMemoryServicesRuntime(
     conversationRepository,
     pendingActionRepository,
     agentRunRepository,
+    listRepository,
+    tagRepository,
+    stickyNoteRepository,
     taskService,
     conversationService,
     confirmationService,
     executionTraceService,
+    listService,
+    tagService,
+    stickyNoteService,
     clock,
   };
 }

@@ -9,8 +9,9 @@ import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useTaskList } from "@/lib/frontend/hooks/use-tasks";
-import { SEEDED_V2_LISTS } from "@/lib/frontend/v2-presentation-state";
+import { useLists } from "@/lib/frontend/hooks/use-organization";
+import { usePaginatedTaskList } from "@/lib/frontend/hooks/use-tasks";
+import { LIST_COLOR_SWATCHES } from "@/lib/frontend/v2-presentation-state";
 
 export interface ListWorkspaceProps {
   readonly listId: string;
@@ -18,15 +19,31 @@ export interface ListWorkspaceProps {
 
 export function ListWorkspace({ listId }: ListWorkspaceProps) {
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
-  const { data, error, isLoading, mutate } = useTaskList({ view: "all", limit: 100 });
+  const listsQuery = useLists();
+  const {
+    items: listTasks,
+    totalCount,
+    hasMore,
+    isLoading,
+    isLoadingMore,
+    error,
+    loadMore,
+    mutate,
+  } = usePaginatedTaskList({ view: "all", projectId: listId, limit: 50 });
 
-  const matchedList = useMemo(() => SEEDED_V2_LISTS.find((l) => l.id === listId), [listId]);
+  const matchedList = useMemo(() => {
+    const found = (listsQuery.data ?? []).find((l) => l.id === listId);
+    if (!found) return null;
+    const swatch = LIST_COLOR_SWATCHES.find((s) => s.id === found.color) ?? LIST_COLOR_SWATCHES[1]!;
+    return {
+      ...found,
+      swatchHex: swatch.swatchHex,
+      pillBg: swatch.pillBg,
+      pillFg: swatch.pillFg,
+    };
+  }, [listsQuery.data, listId]);
+
   const displayName = matchedList?.name ?? listId.charAt(0).toUpperCase() + listId.slice(1);
-
-  const listTasks = useMemo(
-    () => (data?.items ?? []).filter((t) => t.projectId === listId),
-    [data, listId],
-  );
 
   const selectedTask = useMemo(
     () => listTasks.find((t) => t.id === selectedTaskId) ?? null,
@@ -56,7 +73,7 @@ export function ListWorkspace({ listId }: ListWorkspaceProps) {
                   color: matchedList?.pillFg ?? "var(--fg-primary)",
                 }}
               >
-                {listTasks.length}
+                {totalCount}
               </span>
             ) : null}
           </div>
@@ -88,27 +105,41 @@ export function ListWorkspace({ listId }: ListWorkspaceProps) {
         ) : listTasks.length === 0 ? (
           <EmptyState
             title={`No tasks in ${displayName}`}
-            description="Add a task above or assign an existing task to this list from the Task Detail Panel."
+            description="Add a task above to assign it directly to this list."
           />
         ) : (
-          <div className="flex flex-col border-t border-[var(--border-hairline)]">
-            {listTasks.map((task) => (
-              <TaskRow
-                key={task.id}
-                task={task}
-                isSelected={task.id === selectedTaskId}
-                onSelect={(t) => setSelectedTaskId(t.id)}
-              />
-            ))}
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-col border-t border-[var(--border-hairline)]">
+              {listTasks.map((task) => (
+                <TaskRow
+                  key={task.id}
+                  task={task}
+                  isSelected={selectedTaskId === task.id}
+                  onSelect={(t) => setSelectedTaskId(t.id)}
+                />
+              ))}
+            </div>
+            {hasMore ? (
+              <div className="flex justify-center pt-1">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void loadMore()}
+                  disabled={isLoadingMore}
+                >
+                  {isLoadingMore ? "Loading…" : `Load more (${listTasks.length} of ${totalCount})`}
+                </Button>
+              </div>
+            ) : null}
           </div>
         )}
       </div>
 
       {selectedTask ? (
         <TaskDetailPanel
+          key={`${selectedTask.id}-${selectedTask.version}`}
           task={selectedTask}
           onClose={() => setSelectedTaskId(null)}
-          onTaskDeleted={() => setSelectedTaskId(null)}
         />
       ) : null}
     </div>
