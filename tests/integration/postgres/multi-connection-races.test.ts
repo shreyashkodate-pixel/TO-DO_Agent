@@ -129,25 +129,32 @@ describeIsolated(
     });
 
     afterAll(async () => {
-      if (migratorClient) {
-        const client = await migratorClient.pool.connect();
-        try {
-          await client.query("DELETE FROM tasks WHERE owner_id IN ($1, $2)", [ownerA, ownerB]);
-          await client.query("DELETE FROM pending_actions WHERE owner_id IN ($1, $2)", [
-            ownerA,
-            ownerB,
-          ]);
-          await client.query("DELETE FROM conversations WHERE owner_id IN ($1, $2)", [
-            ownerA,
-            ownerB,
-          ]);
-        } finally {
-          client.release();
+      try {
+        if (runtimeClientA) {
+          for (const targetOwner of [ownerA, ownerB]) {
+            const client = await runtimeClientA.pool.connect();
+            try {
+              await client.query("BEGIN");
+              await client.query("SELECT set_config('app.current_owner_id', $1, true)", [
+                targetOwner,
+              ]);
+              await client.query("DELETE FROM pending_actions WHERE owner_id = $1", [targetOwner]);
+              await client.query("DELETE FROM conversations WHERE owner_id = $1", [targetOwner]);
+              await client.query("DELETE FROM tasks WHERE owner_id = $1", [targetOwner]);
+              await client.query("COMMIT");
+            } catch (err) {
+              await client.query("ROLLBACK").catch(() => undefined);
+              throw err;
+            } finally {
+              client.release();
+            }
+          }
         }
+      } finally {
+        await servicesA?.close();
+        await servicesB?.close();
+        await migratorClient?.close();
       }
-      await servicesA?.close();
-      await servicesB?.close();
-      await migratorClient?.close();
     });
 
     it("verifies app_runtime login restrictions and FORCE RLS on all 6 P0 tables", async () => {
