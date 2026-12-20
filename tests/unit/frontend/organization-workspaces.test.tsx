@@ -23,7 +23,9 @@ function renderWithProviders(ui: React.ReactElement) {
 }
 
 function makeTask(overrides: Partial<TaskDto> = {}): TaskDto {
-  const nowIso = new Date().toISOString();
+  const scheduledToday = new Date();
+  scheduledToday.setHours(10, 0, 0, 0);
+  const nowIso = scheduledToday.toISOString();
   return {
     id: overrides.id ?? "task-org-1",
     ownerId: "user-1",

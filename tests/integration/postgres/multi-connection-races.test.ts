@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { asOwnerId, asProjectId } from "@/domain/ids";
 import { extractDatabaseIdentity, resolveTestDatabaseConfig } from "@/infrastructure/env";
-import { ConflictError } from "@/infrastructure/errors";
+import { ConflictError, NotFoundError } from "@/infrastructure/errors";
 import { type PostgresClientHandle } from "@/repositories/drizzle";
 import { createPostgresServicesRuntime, type ServicesRuntime } from "@/services/storage-runtime";
 
@@ -70,7 +70,8 @@ const describeIsolated = isIsolatedCommitEnabled() ? describe : describe.skip;
 describeIsolated(
   "WP-4B Isolated Multi-Connection Races, Pool GUC Isolation & app_runtime Verification",
   () => {
-    let migratorClient: PostgresClientHandle;
+    let pgClientsA: ReturnType<typeof createPgTestClients> | undefined;
+    let pgClientsB: ReturnType<typeof createPgTestClients> | undefined;
     let runtimeClientA: PostgresClientHandle;
     let runtimeClientB: PostgresClientHandle;
     let servicesA: ServicesRuntime;
@@ -88,13 +89,15 @@ describeIsolated(
         );
       }
 
-      const clientsA = createPgTestClients({ maxPoolSize: 4 });
-      const clientsB = createPgTestClients({ maxPoolSize: 4 });
-      migratorClient = clientsA.migratorClient;
-      runtimeClientA = clientsA.runtimeClient;
-      runtimeClientB = clientsB.runtimeClient;
-      // Close unused duplicate migrator handle opened by clientsB
-      void clientsB.migratorClient.close().catch(() => undefined);
+      pgClientsA = createPgTestClients({ maxPoolSize: 4 });
+      pgClientsB = createPgTestClients({ maxPoolSize: 4 });
+      runtimeClientA = pgClientsA.runtimeClient;
+      runtimeClientB = pgClientsB.runtimeClient;
+      // Close unused duplicate migrator/admin handles opened by pgClientsB
+      void pgClientsB.migratorClient.close().catch(() => undefined);
+      if (pgClientsB.adminClient !== pgClientsB.migratorClient) {
+        void pgClientsB.adminClient.close().catch(() => undefined);
+      }
 
       const baseEnv = {
         nodeEnv: "test" as const,
@@ -105,7 +108,7 @@ describeIsolated(
         databaseUrl: runtimeConfig.connectionString,
         databaseDirectUrl: undefined,
         databaseUrlTest: runtimeConfig.connectionString,
-        databaseDirectUrlTest: clientsA.migrationUrl,
+        databaseDirectUrlTest: pgClientsA.migrationUrl,
         dbSslCaCertPath: undefined,
         dbPoolMax: 4,
         dbConnectTimeoutMs: runtimeConfig.connectTimeoutMs,
@@ -152,7 +155,8 @@ describeIsolated(
       } finally {
         await servicesA?.close();
         await servicesB?.close();
-        await migratorClient?.close();
+        await pgClientsA?.closeAll();
+        await pgClientsB?.closeAll();
       }
     });
 
@@ -374,7 +378,13 @@ describeIsolated(
         servicesA.tagService.detachFromTask(makeCtx(ownerA, "req-tt-det-a"), task.id, tag.id),
         servicesB.tagService.detachFromTask(makeCtx(ownerA, "req-tt-det-b"), task.id, tag.id),
       ]);
-      expect(detachResults.every((r) => r.status === "fulfilled")).toBe(true);
+      const detachFulfilled = detachResults.filter((r) => r.status === "fulfilled");
+      const detachRejected = detachResults.filter(
+        (r): r is PromiseRejectedResult => r.status === "rejected",
+      );
+      expect(detachFulfilled).toHaveLength(1);
+      expect(detachRejected).toHaveLength(1);
+      expect(detachRejected[0]?.reason).toBeInstanceOf(NotFoundError);
 
       const remainingTags = await servicesA.tagService.listByTaskId(
         makeCtx(ownerA, "req-tt-list-2"),

@@ -95,16 +95,16 @@ function makeCtx(ownerId: ReturnType<typeof asOwnerId>, reqId: string) {
 }
 
 describe("WP-2H Live PostgreSQL Consistency, Hierarchy, Purge & Integrity Enforcement", () => {
+  let pgClients: ReturnType<typeof createPgTestClients> | undefined;
   let migratorClient: PostgresClientHandle | undefined;
 
   beforeAll(() => {
-    const clients = createPgTestClients({ maxPoolSize: 2 });
-    migratorClient = clients.migratorClient;
-    void clients.runtimeClient.close().catch(() => undefined);
+    pgClients = createPgTestClients({ maxPoolSize: 2 });
+    migratorClient = pgClients.adminClient;
   });
 
   afterAll(async () => {
-    await migratorClient?.close();
+    await pgClients?.closeAll();
   });
 
   it("enforces optimistic expectedVersion across update/complete/reopen, PendingAction single-use & C-2/C-7, and clientRequestId unique index", async () => {

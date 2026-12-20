@@ -51,18 +51,18 @@ function summarizeLatencies(samplesMs: readonly number[]) {
 }
 
 describe("WP-2J Live PostgreSQL EXPLAIN (ANALYZE, BUFFERS), Index Verification & Latency Audit", () => {
+  let pgClients: ReturnType<typeof createPgTestClients> | undefined;
   let migratorClient: PostgresClientHandle | undefined;
   let runtimeClient: PostgresClientHandle | undefined;
 
   beforeAll(() => {
-    const clients = createPgTestClients({ maxPoolSize: 2 });
-    migratorClient = clients.migratorClient;
-    runtimeClient = clients.runtimeClient;
+    pgClients = createPgTestClients({ maxPoolSize: 2 });
+    migratorClient = pgClients.adminClient;
+    runtimeClient = pgClients.runtimeClient;
   });
 
   afterAll(async () => {
-    await runtimeClient?.close();
-    await migratorClient?.close();
+    await pgClients?.closeAll();
   });
 
   it(

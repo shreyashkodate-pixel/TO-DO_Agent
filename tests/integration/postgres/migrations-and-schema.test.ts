@@ -51,17 +51,18 @@ async function expectPgErrorInSavepoint(
 }
 
 describe("WP-2D Live PostgreSQL Migrations & Schema Validation", () => {
+  let pgClients: ReturnType<typeof createPgTestClients> | undefined;
   let migratorClient: PostgresClientHandle | undefined;
   let runtimeClient: PostgresClientHandle | undefined;
 
   beforeAll(() => {
-    const clients = createPgTestClients({ maxPoolSize: 2 });
-    migratorClient = clients.migratorClient;
-    runtimeClient = clients.runtimeClient;
+    pgClients = createPgTestClients({ maxPoolSize: 2 });
+    migratorClient = pgClients.adminClient;
+    runtimeClient = pgClients.runtimeClient;
   });
 
   afterAll(async () => {
-    await Promise.allSettled([migratorClient?.close(), runtimeClient?.close()]);
+    await pgClients?.closeAll();
   });
 
   it("verifies PostgreSQL >= 15 and distinct migration/runtime test credentials", async () => {

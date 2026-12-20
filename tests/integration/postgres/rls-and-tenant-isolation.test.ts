@@ -116,19 +116,20 @@ function makeCtx(ownerId: ReturnType<typeof asOwnerId>, reqId: string) {
 }
 
 describe("WP-2G Live PostgreSQL RLS, Role Separation & Tenant Isolation", () => {
+  let pgClients: ReturnType<typeof createPgTestClients> | undefined;
   let migratorClient: PostgresClientHandle | undefined;
   let runtimeClient: PostgresClientHandle | undefined;
   let isLoopback = false;
 
   beforeAll(() => {
-    const clients = createPgTestClients({ maxPoolSize: 2 });
-    migratorClient = clients.migratorClient;
-    runtimeClient = clients.runtimeClient;
-    isLoopback = clients.isLoopback;
+    pgClients = createPgTestClients({ maxPoolSize: 2 });
+    migratorClient = pgClients.adminClient;
+    runtimeClient = pgClients.runtimeClient;
+    isLoopback = pgClients.isLoopback;
   });
 
   afterAll(async () => {
-    await Promise.allSettled([migratorClient?.close(), runtimeClient?.close()]);
+    await pgClients?.closeAll();
   });
 
   it("verifies database roles, least-privilege P0 grants, FORCE RLS, and fail-closed policies in catalog metadata", async () => {

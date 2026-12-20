@@ -9,10 +9,12 @@ const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1"]);
 
 export interface PgTestClients {
   readonly migratorClient: PostgresClientHandle;
+  readonly adminClient: PostgresClientHandle;
   readonly runtimeClient: PostgresClientHandle;
   readonly migrationUrl: string;
   readonly runtimeConnectionString: string;
   readonly isLoopback: boolean;
+  closeAll(): Promise<void>;
 }
 
 export function isLoopbackPostgresUrl(rawUrl: string): boolean {
@@ -93,12 +95,37 @@ export function createPgTestClients(
     ...(runtimeSsl.ssl !== undefined ? { ssl: runtimeSsl.ssl } : {}),
   });
 
+  const rawAdminUrl = env.DATABASE_TEST_ADMIN_URL?.trim();
+  let adminClient: PostgresClientHandle = migratorClient;
+  if (rawAdminUrl !== undefined && rawAdminUrl.length > 0) {
+    if (!isLoopbackPostgresUrl(rawAdminUrl)) {
+      throw new Error(
+        "Refusing to use DATABASE_TEST_ADMIN_URL pointing to a non-loopback host. Admin test connections are restricted to isolated loopback PostgreSQL instances.",
+      );
+    }
+    const adminSsl = resolveTestSslOptions(rawAdminUrl);
+    adminClient = createPostgresClient({
+      config: {
+        ...runtimeConfig,
+        connectionString: rawAdminUrl,
+        maxPoolSize,
+        ...(adminSsl.sslCaCertPath !== undefined ? { sslCaCertPath: adminSsl.sslCaCertPath } : {}),
+      },
+      ...(adminSsl.ssl !== undefined ? { ssl: adminSsl.ssl } : {}),
+    });
+  }
+
   return {
     migratorClient,
+    adminClient,
     runtimeClient,
     migrationUrl,
     runtimeConnectionString: runtimeConfig.connectionString,
     isLoopback:
       isLoopbackPostgresUrl(migrationUrl) && isLoopbackPostgresUrl(runtimeConfig.connectionString),
+    async closeAll() {
+      const handles = new Set<PostgresClientHandle>([migratorClient, adminClient, runtimeClient]);
+      await Promise.allSettled([...handles].map((handle) => handle.close()));
+    },
   };
 }

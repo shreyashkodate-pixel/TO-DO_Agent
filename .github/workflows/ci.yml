@@ -145,6 +145,7 @@ jobs:
 
           echo "DATABASE_DIRECT_URL_TEST=postgresql://app_migrator:${MIGRATOR_PW}@127.0.0.1:5432/karya_test?sslmode=disable" >> "$GITHUB_ENV"
           echo "DATABASE_URL_TEST=postgresql://app_runtime:${RUNTIME_PW}@127.0.0.1:5432/karya_test?sslmode=disable" >> "$GITHUB_ENV"
+          echo "DATABASE_TEST_ADMIN_URL=postgresql://postgres@127.0.0.1:5432/karya_test?sslmode=disable" >> "$GITHUB_ENV"
 
       - name: Run environment collision unit tests
         run: npx vitest run tests/unit/infrastructure/env.test.ts

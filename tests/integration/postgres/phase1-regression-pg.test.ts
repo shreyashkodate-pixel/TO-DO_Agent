@@ -133,13 +133,14 @@ async function parseSseChunks(response: Response): Promise<ParsedSseChunk[]> {
 }
 
 describe("WP-2I Live PostgreSQL Phase 1 API, Agent Streaming, Trace & Readiness Regression", () => {
+  let pgClients: ReturnType<typeof createPgTestClients> | undefined;
   let migratorClient: PostgresClientHandle | undefined;
   let runtimeClient: PostgresClientHandle | undefined;
 
   beforeAll(() => {
-    const clients = createPgTestClients({ maxPoolSize: 2 });
-    migratorClient = clients.migratorClient;
-    runtimeClient = clients.runtimeClient;
+    pgClients = createPgTestClients({ maxPoolSize: 2 });
+    migratorClient = pgClients.adminClient;
+    runtimeClient = pgClients.runtimeClient;
   });
 
   afterEach(() => {
@@ -147,8 +148,7 @@ describe("WP-2I Live PostgreSQL Phase 1 API, Agent Streaming, Trace & Readiness 
   });
 
   afterAll(async () => {
-    await runtimeClient?.close();
-    await migratorClient?.close();
+    await pgClients?.closeAll();
   });
 
   function makePostgresApiHarness(
