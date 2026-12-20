@@ -149,7 +149,7 @@ jobs:
       - name: Run environment collision unit tests
         run: npx vitest run tests/unit/infrastructure/env.test.ts
 
-      - name: Run multi-connection isolation & race tests (non-skipping)
+      - name: Run full PostgreSQL 17 integration test suite (non-skipping)
         env:
           NODE_ENV: test
           APP_ENV: test
@@ -160,4 +160,4 @@ jobs:
           KARYA_ALLOW_ISOLATED_PG_COMMIT: "true"
           KARYA_REQUIRE_ISOLATED_PG_TESTS: "true"
         run: |
-          npx vitest run --config vitest.db.config.ts tests/integration/postgres/multi-connection-races.test.ts
+          npx vitest run --config vitest.db.config.ts

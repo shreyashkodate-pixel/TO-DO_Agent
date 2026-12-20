@@ -20,6 +20,7 @@ export default defineConfig({
     environment: "node",
     include: ["tests/integration/postgres/**/*.test.ts"],
     exclude: ["node_modules/**", ".next/**"],
+    fileParallelism: false,
     testTimeout: 60_000,
     hookTimeout: 60_000,
     clearMocks: true,

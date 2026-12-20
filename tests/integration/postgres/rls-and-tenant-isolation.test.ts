@@ -1,29 +1,36 @@
 import { randomUUID } from "node:crypto";
-import fs from "node:fs";
-import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { asConversationId, asOwnerId, asPendingActionId, asTaskId } from "@/domain/ids";
-import { resolveMigrationDatabaseUrl, resolveTestDatabaseConfig } from "@/infrastructure/env";
+import {
+  asConversationId,
+  asOwnerId,
+  asPendingActionId,
+  asProjectId,
+  asTaskId,
+} from "@/domain/ids";
 import { ForbiddenError, NotFoundError } from "@/infrastructure/errors";
 import {
-  createPostgresClient,
   type PostgresClientHandle,
   type PostgresPoolClientLike,
   type PostgresPoolLike,
 } from "@/repositories/drizzle";
 import { createPostgresServicesRuntime } from "@/services/storage-runtime";
 import { parseEnv } from "@/infrastructure/env";
+import { createPgTestClients } from "../../shared/pg-test-client";
 
-const WORKSPACE_ROOT = path.resolve(__dirname, "../../..");
-
-const P0_TABLES = [
+const ALL_TABLES = [
   "agent_runs",
   "conversations",
+  "lists",
   "messages",
   "pending_actions",
+  "sticky_notes",
+  "tags",
+  "task_tags",
   "tasks",
   "tool_executions",
 ] as const;
+
+const WP4C_TABLES = ["lists", "tags", "task_tags", "sticky_notes"] as const;
 
 async function withRolledBackSavepointProxy<T>(
   pool: PostgresPoolLike,
@@ -111,30 +118,13 @@ function makeCtx(ownerId: ReturnType<typeof asOwnerId>, reqId: string) {
 describe("WP-2G Live PostgreSQL RLS, Role Separation & Tenant Isolation", () => {
   let migratorClient: PostgresClientHandle | undefined;
   let runtimeClient: PostgresClientHandle | undefined;
+  let isLoopback = false;
 
   beforeAll(() => {
-    const migrationUrl = resolveMigrationDatabaseUrl(process.env, "test");
-    const runtimeConfig = resolveTestDatabaseConfig(process.env);
-    const defaultCa = path.join(WORKSPACE_ROOT, "certs/prod-ca-2021.crt");
-    const sslCaCertPath =
-      runtimeConfig.sslCaCertPath ?? (fs.existsSync(defaultCa) ? defaultCa : undefined);
-
-    migratorClient = createPostgresClient({
-      config: {
-        ...runtimeConfig,
-        connectionString: migrationUrl,
-        maxPoolSize: 2,
-        ...(sslCaCertPath !== undefined ? { sslCaCertPath } : {}),
-      },
-    });
-
-    runtimeClient = createPostgresClient({
-      config: {
-        ...runtimeConfig,
-        maxPoolSize: 2,
-        ...(sslCaCertPath !== undefined ? { sslCaCertPath } : {}),
-      },
-    });
+    const clients = createPgTestClients({ maxPoolSize: 2 });
+    migratorClient = clients.migratorClient;
+    runtimeClient = clients.runtimeClient;
+    isLoopback = clients.isLoopback;
   });
 
   afterAll(async () => {
@@ -163,15 +153,89 @@ describe("WP-2G Live PostgreSQL RLS, Role Separation & Tenant Isolation", () => 
 
       const byRole = new Map(rolesRes.rows.map((r) => [r.rolname, r]));
       const appRuntime = byRole.get("app_runtime");
-      expect(appRuntime).toEqual({
+      expect(appRuntime).toMatchObject({
         rolname: "app_runtime",
         rolsuper: false,
         rolbypassrls: false,
         rolcreatedb: false,
         rolcreaterole: false,
-        rolcanlogin: false,
         rolinherit: false,
       });
+      // Isolated CI configures app_runtime with LOGIN; shared Supabase Dev uses NOLOGIN template role.
+      if (isLoopback || process.env.KARYA_REQUIRE_ISOLATED_PG_TESTS === "true") {
+        expect(appRuntime?.rolcanlogin).toBe(true);
+      } else {
+        expect(appRuntime?.rolcanlogin).toBe(false);
+      }
+
+      const migratorIdentity = await client.query<{ active_role: string }>(
+        `SELECT current_user AS active_role`,
+      );
+      expect(migratorIdentity.rows[0]?.active_role).not.toBe("app_runtime");
+
+      const appMigrator = byRole.get("app_migrator");
+      if (appMigrator !== undefined) {
+        expect(appMigrator.rolname).not.toBe(appRuntime?.rolname);
+        expect(appMigrator.rolsuper).toBe(false);
+        expect(appMigrator.rolbypassrls).toBe(false);
+      }
+
+      // Verify the actual runtime pool connection authenticates as app_runtime in isolated CI
+      // and transitions cleanly to least-privilege app_runtime under SET LOCAL ROLE everywhere.
+      const rtClient = await runtimeClient!.pool.connect();
+      try {
+        await rtClient.query("BEGIN READ ONLY");
+        const directIdentity = await rtClient.query<{
+          active_role: string;
+          rolsuper: boolean;
+          rolbypassrls: boolean;
+          rolcreatedb: boolean;
+          rolcreaterole: boolean;
+          rolinherit: boolean;
+        }>(
+          `SELECT current_user AS active_role, r.rolsuper, r.rolbypassrls, r.rolcreatedb, r.rolcreaterole, r.rolinherit
+           FROM pg_roles r
+           WHERE r.rolname = current_user`,
+        );
+        if (isLoopback || process.env.KARYA_REQUIRE_ISOLATED_PG_TESTS === "true") {
+          expect(directIdentity.rows[0]).toEqual({
+            active_role: "app_runtime",
+            rolsuper: false,
+            rolbypassrls: false,
+            rolcreatedb: false,
+            rolcreaterole: false,
+            rolinherit: false,
+          });
+          expect(directIdentity.rows[0]?.active_role).not.toBe(
+            migratorIdentity.rows[0]?.active_role,
+          );
+        }
+
+        await rtClient.query(`SET LOCAL ROLE "app_runtime"`);
+        const scopedIdentity = await rtClient.query<{
+          active_role: string;
+          rolsuper: boolean;
+          rolbypassrls: boolean;
+          rolcreatedb: boolean;
+          rolcreaterole: boolean;
+          rolinherit: boolean;
+        }>(
+          `SELECT current_user AS active_role, r.rolsuper, r.rolbypassrls, r.rolcreatedb, r.rolcreaterole, r.rolinherit
+           FROM pg_roles r
+           WHERE r.rolname = current_user`,
+        );
+        expect(scopedIdentity.rows[0]).toEqual({
+          active_role: "app_runtime",
+          rolsuper: false,
+          rolbypassrls: false,
+          rolcreatedb: false,
+          rolcreaterole: false,
+          rolinherit: false,
+        });
+      } finally {
+        await rtClient.query("ROLLBACK").catch(() => undefined);
+        rtClient.release();
+      }
 
       const postgresRole = byRole.get("postgres");
       expect(postgresRole?.rolbypassrls).toBe(true);
@@ -196,7 +260,7 @@ describe("WP-2G Live PostgreSQL RLS, Role Separation & Tenant Isolation", () => 
         app_runtime_create: false,
       });
 
-      // Verify exact runtime privileges on P0 tables and zero unintended grants for anon/authenticated
+      // Verify exact runtime privileges on all 10 tables and zero unintended grants for anon/authenticated/PUBLIC
       const grantsRes = await client.query<{
         grantee: string;
         table_name: string;
@@ -208,11 +272,11 @@ describe("WP-2G Live PostgreSQL RLS, Role Separation & Tenant Isolation", () => 
            AND table_name = ANY($1::text[])
            AND grantee IN ('app_runtime', 'anon', 'authenticated', 'PUBLIC')
          ORDER BY grantee, table_name, privilege_type`,
-        [[...P0_TABLES]],
+        [[...ALL_TABLES]],
       );
 
       const appRuntimeGrants = grantsRes.rows.filter((g) => g.grantee === "app_runtime");
-      expect(appRuntimeGrants).toHaveLength(P0_TABLES.length * 4); // SELECT, INSERT, UPDATE, DELETE per P0 table
+      expect(appRuntimeGrants).toHaveLength(ALL_TABLES.length * 4); // SELECT, INSERT, UPDATE, DELETE per table (40 total)
       for (const g of appRuntimeGrants) {
         expect(["SELECT", "INSERT", "UPDATE", "DELETE"]).toContain(g.privilege_type);
       }
@@ -222,7 +286,7 @@ describe("WP-2G Live PostgreSQL RLS, Role Separation & Tenant Isolation", () => 
       );
       expect(clientRoleGrants).toEqual([]);
 
-      // Verify ENABLE + FORCE ROW LEVEL SECURITY and policy definitions on all 6 P0 tables
+      // Verify ENABLE + FORCE ROW LEVEL SECURITY and policy definitions on all 10 tables
       const rlsRes = await client.query<{
         relname: string;
         relrowsecurity: boolean;
@@ -233,9 +297,9 @@ describe("WP-2G Live PostgreSQL RLS, Role Separation & Tenant Isolation", () => 
          JOIN pg_namespace n ON n.oid = cls.relnamespace
          WHERE n.nspname = 'public' AND cls.relkind = 'r' AND cls.relname = ANY($1::text[])
          ORDER BY cls.relname ASC`,
-        [[...P0_TABLES]],
+        [[...ALL_TABLES]],
       );
-      expect(rlsRes.rows).toHaveLength(P0_TABLES.length);
+      expect(rlsRes.rows).toHaveLength(ALL_TABLES.length);
       for (const row of rlsRes.rows) {
         expect(row.relrowsecurity).toBe(true);
         expect(row.relforcerowsecurity).toBe(true);
@@ -254,9 +318,9 @@ describe("WP-2G Live PostgreSQL RLS, Role Separation & Tenant Isolation", () => 
          FROM pg_policies
          WHERE schemaname = 'public' AND tablename = ANY($1::text[])
          ORDER BY tablename ASC`,
-        [[...P0_TABLES]],
+        [[...ALL_TABLES]],
       );
-      expect(policiesRes.rows).toHaveLength(P0_TABLES.length);
+      expect(policiesRes.rows).toHaveLength(ALL_TABLES.length);
       for (const pol of policiesRes.rows) {
         expect(pol.policyname).toBe(`${pol.tablename}_owner_isolation`);
         expect(pol.permissive).toBe("PERMISSIVE");
@@ -375,7 +439,7 @@ describe("WP-2G Live PostgreSQL RLS, Role Separation & Tenant Isolation", () => 
         await client.query(`SET LOCAL ROLE "app_runtime"`);
         await client.query(`SELECT set_config('app.current_owner_id', $1, true)`, [emptyContext]);
 
-        for (const tbl of P0_TABLES) {
+        for (const tbl of ALL_TABLES) {
           const sel = await client.query<{ cnt: number }>(
             `SELECT count(*)::int AS cnt FROM "public"."${tbl}"`,
           );
@@ -457,8 +521,8 @@ describe("WP-2G Live PostgreSQL RLS, Role Separation & Tenant Isolation", () => 
       await client.query(`SELECT set_config('app.current_owner_id', $1, true)`, [ownerB]);
 
       // SELECT returns 0 rows on every table
-      for (const tbl of P0_TABLES) {
-        const res = await client.query<{ id: string }>(`SELECT id FROM "public"."${tbl}"`);
+      for (const tbl of ALL_TABLES) {
+        const res = await client.query<{ id: string }>(`SELECT owner_id FROM "public"."${tbl}"`);
         expect(res.rows).toHaveLength(0);
       }
 
@@ -740,5 +804,272 @@ describe("WP-2G Live PostgreSQL RLS, Role Separation & Tenant Isolation", () => 
     } finally {
       verifyClean.release();
     }
+  });
+
+  it("enforces fail-closed RLS, composite FKs, tag uniqueness, list-delete preservation, and service isolation across WP-4C tables", async () => {
+    const client = await migratorClient!.pool.connect();
+    try {
+      await client.query("BEGIN");
+
+      const ownerA = "owner-wp4c-a";
+      const ownerB = "owner-wp4c-b";
+      const listA = `list-${randomUUID()}`;
+      const tagA = randomUUID();
+      const tagB = randomUUID();
+      const taskA = randomUUID();
+      const taskB = randomUUID();
+      const noteA = randomUUID();
+      const now = new Date("2026-12-20T00:00:00.000Z");
+
+      // Seed owner-a rows under app_runtime with owner-a context
+      await client.query("SAVEPOINT seed_wp4c_a");
+      await client.query(`SET LOCAL ROLE "app_runtime"`);
+      await client.query(`SELECT set_config('app.current_owner_id', $1, true)`, [ownerA]);
+      await client.query(
+        `INSERT INTO lists (id, owner_id, name, color, sort_order, created_at, updated_at)
+         VALUES ($1, $2, 'Work A', 'cyan', 0, $3, $3)`,
+        [listA, ownerA, now],
+      );
+      await client.query(
+        `INSERT INTO tasks (id, owner_id, project_id, title, status, priority, created_at, updated_at, version)
+         VALUES ($1, $2, $3, 'Linked task A', 'TODO', 'MEDIUM', $4, $4, 1)`,
+        [taskA, ownerA, listA, now],
+      );
+      await client.query(
+        `INSERT INTO tags (id, owner_id, name, color, created_at, updated_at)
+         VALUES ($1, $2, 'Urgent', 'coral', $3, $3)`,
+        [tagA, ownerA, now],
+      );
+      await client.query(
+        `INSERT INTO task_tags (owner_id, task_id, tag_id, created_at)
+         VALUES ($1, $2, $3, $4)`,
+        [ownerA, taskA, tagA, now],
+      );
+      await client.query(
+        `INSERT INTO sticky_notes (id, owner_id, title, content, color, sort_order, created_at, updated_at)
+         VALUES ($1, $2, 'Note A', 'Secret A', 'yellow', 0, $3, $3)`,
+        [noteA, ownerA, now],
+      );
+
+      // Case-insensitive duplicate tag for same owner rejected (23505)
+      await expectSqlStateInSavepoint(
+        client,
+        "dup_tag_owner_a",
+        () =>
+          client.query(
+            `INSERT INTO tags (id, owner_id, name, color, created_at, updated_at)
+             VALUES ($1, $2, '  urgent  ', 'cyan', $3, $3)`,
+            [randomUUID(), ownerA, now],
+          ),
+        "23505",
+      );
+      await client.query("RELEASE SAVEPOINT seed_wp4c_a");
+
+      // Empty / missing / whitespace owner context fails closed on all 4 WP-4C tables
+      for (const emptyContext of [null, "", "   "]) {
+        await client.query("SAVEPOINT wp4c_empty_ctx");
+        await client.query(`SET LOCAL ROLE "app_runtime"`);
+        await client.query(`SELECT set_config('app.current_owner_id', $1, true)`, [emptyContext]);
+
+        for (const tbl of WP4C_TABLES) {
+          const sel = await client.query<{ cnt: number }>(
+            `SELECT count(*)::int AS cnt FROM "public"."${tbl}"`,
+          );
+          expect(sel.rows[0]?.cnt).toBe(0);
+        }
+
+        await expectSqlStateInSavepoint(
+          client,
+          "ins_empty_lists",
+          () =>
+            client.query(
+              `INSERT INTO lists (id, owner_id, name, color, sort_order, created_at, updated_at)
+               VALUES ($1, $2, 'Denied', 'cyan', 0, $3, $3)`,
+              [`denied-${randomUUID()}`, ownerA, now],
+            ),
+          "42501",
+        );
+        await expectSqlStateInSavepoint(
+          client,
+          "ins_empty_tags",
+          () =>
+            client.query(
+              `INSERT INTO tags (id, owner_id, name, color, created_at, updated_at)
+               VALUES ($1, $2, 'Denied', 'cyan', $3, $3)`,
+              [randomUUID(), ownerA, now],
+            ),
+          "42501",
+        );
+        await expectSqlStateInSavepoint(
+          client,
+          "ins_empty_task_tags",
+          () =>
+            client.query(
+              `INSERT INTO task_tags (owner_id, task_id, tag_id, created_at)
+               VALUES ($1, $2, $3, $4)`,
+              [ownerA, taskA, tagA, now],
+            ),
+          "42501",
+        );
+        await expectSqlStateInSavepoint(
+          client,
+          "ins_empty_sticky_notes",
+          () =>
+            client.query(
+              `INSERT INTO sticky_notes (id, owner_id, title, content, color, sort_order, created_at, updated_at)
+               VALUES ($1, $2, 'Denied', '', 'yellow', 0, $3, $3)`,
+              [randomUUID(), ownerA, now],
+            ),
+          "42501",
+        );
+
+        await client.query("ROLLBACK TO SAVEPOINT wp4c_empty_ctx");
+        await client.query("RELEASE SAVEPOINT wp4c_empty_ctx");
+      }
+
+      // Owner B can create same-name tag ('urgent'), cannot read/modify/delete Owner A rows,
+      // and composite FKs reject cross-owner task_tags links (23503).
+      await client.query("SAVEPOINT wp4c_owner_b");
+      await client.query(`SET LOCAL ROLE "app_runtime"`);
+      await client.query(`SELECT set_config('app.current_owner_id', $1, true)`, [ownerB]);
+
+      for (const tbl of WP4C_TABLES) {
+        const res = await client.query(`SELECT owner_id FROM "public"."${tbl}"`);
+        expect(res.rows).toHaveLength(0);
+      }
+
+      expect(
+        (await client.query(`UPDATE lists SET name = 'Hacked' WHERE id = $1`, [listA])).rowCount,
+      ).toBe(0);
+      expect((await client.query(`DELETE FROM lists WHERE id = $1`, [listA])).rowCount).toBe(0);
+      expect(
+        (await client.query(`UPDATE tags SET name = 'Hacked' WHERE id = $1`, [tagA])).rowCount,
+      ).toBe(0);
+      expect((await client.query(`DELETE FROM tags WHERE id = $1`, [tagA])).rowCount).toBe(0);
+      expect(
+        (await client.query(`UPDATE sticky_notes SET title = 'Hacked' WHERE id = $1`, [noteA]))
+          .rowCount,
+      ).toBe(0);
+      expect((await client.query(`DELETE FROM sticky_notes WHERE id = $1`, [noteA])).rowCount).toBe(
+        0,
+      );
+
+      // Forged owner_id rejected by WITH CHECK (42501)
+      await expectSqlStateInSavepoint(
+        client,
+        "forge_list_owner_a",
+        () =>
+          client.query(
+            `INSERT INTO lists (id, owner_id, name, color, sort_order, created_at, updated_at)
+             VALUES ($1, $2, 'Forged', 'cyan', 0, $3, $3)`,
+            [`forged-${randomUUID()}`, ownerA, now],
+          ),
+        "42501",
+      );
+
+      // Same tag name is allowed for a different owner
+      await client.query(
+        `INSERT INTO tags (id, owner_id, name, color, created_at, updated_at)
+         VALUES ($1, $2, 'urgent', 'green', $3, $3)`,
+        [tagB, ownerB, now],
+      );
+      await client.query(
+        `INSERT INTO tasks (id, owner_id, title, status, priority, created_at, updated_at, version)
+         VALUES ($1, $2, 'Task B', 'TODO', 'MEDIUM', $3, $3, 1)`,
+        [taskB, ownerB, now],
+      );
+
+      // Cross-owner composite FKs on task_tags rejected (23503)
+      await expectSqlStateInSavepoint(
+        client,
+        "cross_owner_task_tag_task_fk",
+        () =>
+          client.query(
+            `INSERT INTO task_tags (owner_id, task_id, tag_id, created_at) VALUES ($1, $2, $3, $4)`,
+            [ownerB, taskA, tagB, now],
+          ),
+        "23503",
+      );
+      await expectSqlStateInSavepoint(
+        client,
+        "cross_owner_task_tag_tag_fk",
+        () =>
+          client.query(
+            `INSERT INTO task_tags (owner_id, task_id, tag_id, created_at) VALUES ($1, $2, $3, $4)`,
+            [ownerB, taskB, tagA, now],
+          ),
+        "23503",
+      );
+      await client.query("RELEASE SAVEPOINT wp4c_owner_b");
+    } finally {
+      await client.query("ROLLBACK").catch(() => undefined);
+      client.release();
+    }
+
+    // Service-layer two-owner isolation + atomic list deletion clearing tasks.projectId
+    await withRolledBackSavepointProxy(migratorClient!.pool, async (proxyPool) => {
+      const env = parseEnv({
+        NODE_ENV: "test",
+        STORAGE_MODE: "postgres",
+        DATABASE_URL: "postgresql://app_runtime:placeholder@127.0.0.1:6543/postgres",
+      });
+      const runtime = createPostgresServicesRuntime({
+        env,
+        clock: { nowIso: () => "2026-12-20T00:00:00.000Z" },
+        postgresClient: { ...migratorClient!, pool: proxyPool },
+      });
+
+      const ownerA = asOwnerId("wp4c-svc-a");
+      const ownerB = asOwnerId("wp4c-svc-b");
+      const ctxA = makeCtx(ownerA, "wp4c-svc-req-a");
+      const ctxB = makeCtx(ownerB, "wp4c-svc-req-b");
+
+      const listA = await runtime.listService.create(ctxA, { name: "List A", color: "cyan" });
+      const taskA = await runtime.taskService.create(ctxA, {
+        title: "Task in List A",
+        projectId: asProjectId(listA.id),
+      });
+      const tagA = await runtime.tagService.create(ctxA, { name: "Focus", color: "coral" });
+      await runtime.tagService.attachToTask(ctxA, taskA.id, tagA.id);
+      const noteA = await runtime.stickyNoteService.create(ctxA, {
+        title: "Sticky A",
+        content: "Private note",
+        color: "yellow",
+      });
+
+      // Owner B cannot see or mutate Owner A's WP-4C records
+      expect(await runtime.listService.listAll(ctxB)).toEqual([]);
+      await expect(
+        runtime.listService.update(ctxB, listA.id, { name: "Hijack" }),
+      ).rejects.toThrowError(NotFoundError);
+      await expect(runtime.listService.delete(ctxB, listA.id)).rejects.toThrowError(NotFoundError);
+
+      expect(await runtime.tagService.listAll(ctxB)).toEqual([]);
+      await expect(
+        runtime.tagService.update(ctxB, tagA.id, { name: "Hijack" }),
+      ).rejects.toThrowError(NotFoundError);
+      await expect(runtime.tagService.delete(ctxB, tagA.id)).rejects.toThrowError(NotFoundError);
+      await expect(runtime.tagService.listByTaskId(ctxB, taskA.id)).rejects.toThrowError(
+        NotFoundError,
+      );
+      await expect(runtime.tagService.attachToTask(ctxB, taskA.id, tagA.id)).rejects.toThrowError(
+        NotFoundError,
+      );
+
+      expect(await runtime.stickyNoteService.listAll(ctxB)).toEqual([]);
+      await expect(
+        runtime.stickyNoteService.update(ctxB, noteA.id, { title: "Hijack" }),
+      ).rejects.toThrowError(NotFoundError);
+      await expect(runtime.stickyNoteService.delete(ctxB, noteA.id)).rejects.toThrowError(
+        NotFoundError,
+      );
+
+      // Atomic list deletion clears tasks.projectId while preserving the task
+      await runtime.listService.delete(ctxA, listA.id);
+      expect(await runtime.listService.listAll(ctxA)).toEqual([]);
+      const preservedTask = await runtime.taskService.getById(ctxA, taskA.id);
+      expect(preservedTask.projectId).toBeNull();
+      expect(preservedTask.title).toBe("Task in List A");
+    });
   });
 });

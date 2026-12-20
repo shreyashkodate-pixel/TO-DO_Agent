@@ -1,9 +1,7 @@
 import crypto from "node:crypto";
-import fs from "node:fs";
-import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { asConversationId, asOwnerId } from "@/domain/ids";
-import { resolveMigrationDatabaseUrl, resolveTestDatabaseConfig } from "@/infrastructure/env";
+import { resolveTestDatabaseConfig } from "@/infrastructure/env";
 import {
   createDrizzleRepositories,
   createPostgresClient,
@@ -11,8 +9,7 @@ import {
   type PostgresPoolClientLike,
   type PostgresPoolLike,
 } from "@/repositories/drizzle";
-
-const WORKSPACE_ROOT = path.resolve(__dirname, "../../..");
+import { createPgTestClients } from "../../shared/pg-test-client";
 
 interface ExplainNode {
   readonly "Node Type": string;
@@ -58,27 +55,9 @@ describe("WP-2J Live PostgreSQL EXPLAIN (ANALYZE, BUFFERS), Index Verification &
   let runtimeClient: PostgresClientHandle | undefined;
 
   beforeAll(() => {
-    const migrationUrl = resolveMigrationDatabaseUrl(process.env, "test");
-    const runtimeConfig = resolveTestDatabaseConfig(process.env);
-    const defaultCa = path.join(WORKSPACE_ROOT, "certs/prod-ca-2021.crt");
-    const sslCaCertPath =
-      runtimeConfig.sslCaCertPath ?? (fs.existsSync(defaultCa) ? defaultCa : undefined);
-
-    migratorClient = createPostgresClient({
-      config: {
-        ...runtimeConfig,
-        connectionString: migrationUrl,
-        sslCaCertPath,
-        maxPoolSize: 2,
-      },
-    });
-    runtimeClient = createPostgresClient({
-      config: {
-        ...runtimeConfig,
-        sslCaCertPath,
-        maxPoolSize: 2,
-      },
-    });
+    const clients = createPgTestClients({ maxPoolSize: 2 });
+    migratorClient = clients.migratorClient;
+    runtimeClient = clients.runtimeClient;
   });
 
   afterAll(async () => {

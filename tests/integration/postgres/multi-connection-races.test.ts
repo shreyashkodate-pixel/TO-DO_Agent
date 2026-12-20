@@ -1,21 +1,23 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { asOwnerId } from "@/domain/ids";
-import {
-  extractDatabaseIdentity,
-  resolveMigrationDatabaseUrl,
-  resolveTestDatabaseConfig,
-} from "@/infrastructure/env";
+import { asOwnerId, asProjectId } from "@/domain/ids";
+import { extractDatabaseIdentity, resolveTestDatabaseConfig } from "@/infrastructure/env";
 import { ConflictError } from "@/infrastructure/errors";
-import { createPostgresClient, type PostgresClientHandle } from "@/repositories/drizzle";
+import { type PostgresClientHandle } from "@/repositories/drizzle";
 import { createPostgresServicesRuntime, type ServicesRuntime } from "@/services/storage-runtime";
 
+import { createPgTestClients } from "../../shared/pg-test-client";
+
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1"]);
-const P0_TABLES = [
+const ALL_TABLES = [
   "agent_runs",
   "conversations",
+  "lists",
   "messages",
   "pending_actions",
+  "sticky_notes",
+  "tags",
+  "task_tags",
   "tasks",
   "tool_executions",
 ] as const;
@@ -86,20 +88,13 @@ describeIsolated(
         );
       }
 
-      const migrationUrl = resolveMigrationDatabaseUrl(process.env, "test");
-      migratorClient = createPostgresClient({
-        config: { ...runtimeConfig, connectionString: migrationUrl, maxPoolSize: 2 },
-        ssl: false,
-      });
-
-      runtimeClientA = createPostgresClient({
-        config: { ...runtimeConfig, maxPoolSize: 4 },
-        ssl: false,
-      });
-      runtimeClientB = createPostgresClient({
-        config: { ...runtimeConfig, maxPoolSize: 4 },
-        ssl: false,
-      });
+      const clientsA = createPgTestClients({ maxPoolSize: 4 });
+      const clientsB = createPgTestClients({ maxPoolSize: 4 });
+      migratorClient = clientsA.migratorClient;
+      runtimeClientA = clientsA.runtimeClient;
+      runtimeClientB = clientsB.runtimeClient;
+      // Close unused duplicate migrator handle opened by clientsB
+      void clientsB.migratorClient.close().catch(() => undefined);
 
       const baseEnv = {
         nodeEnv: "test" as const,
@@ -110,7 +105,7 @@ describeIsolated(
         databaseUrl: runtimeConfig.connectionString,
         databaseDirectUrl: undefined,
         databaseUrlTest: runtimeConfig.connectionString,
-        databaseDirectUrlTest: migrationUrl,
+        databaseDirectUrlTest: clientsA.migrationUrl,
         dbSslCaCertPath: undefined,
         dbPoolMax: 4,
         dbConnectTimeoutMs: runtimeConfig.connectTimeoutMs,
@@ -138,6 +133,10 @@ describeIsolated(
               await client.query("SELECT set_config('app.current_owner_id', $1, true)", [
                 targetOwner,
               ]);
+              await client.query("DELETE FROM task_tags WHERE owner_id = $1", [targetOwner]);
+              await client.query("DELETE FROM tags WHERE owner_id = $1", [targetOwner]);
+              await client.query("DELETE FROM sticky_notes WHERE owner_id = $1", [targetOwner]);
+              await client.query("DELETE FROM lists WHERE owner_id = $1", [targetOwner]);
               await client.query("DELETE FROM pending_actions WHERE owner_id = $1", [targetOwner]);
               await client.query("DELETE FROM conversations WHERE owner_id = $1", [targetOwner]);
               await client.query("DELETE FROM tasks WHERE owner_id = $1", [targetOwner]);
@@ -157,7 +156,7 @@ describeIsolated(
       }
     });
 
-    it("verifies app_runtime login restrictions and FORCE RLS on all 6 P0 tables", async () => {
+    it("verifies app_runtime login restrictions and FORCE RLS on all 10 tables in public schema", async () => {
       const client = await runtimeClientA.pool.connect();
       try {
         const roleRes = await client.query<{
@@ -188,13 +187,16 @@ describeIsolated(
           relrowsecurity: boolean;
           relforcerowsecurity: boolean;
         }>(
-          `SELECT relname, relrowsecurity, relforcerowsecurity
-           FROM pg_class
-           WHERE relname = ANY($1::text[])
-           ORDER BY relname ASC`,
-          [P0_TABLES],
+          `SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity
+           FROM pg_class c
+           JOIN pg_namespace n ON n.oid = c.relnamespace
+           WHERE n.nspname = 'public'
+             AND c.relkind = 'r'
+             AND c.relname = ANY($1::text[])
+           ORDER BY c.relname ASC`,
+          [ALL_TABLES],
         );
-        expect(rlsRes.rows).toHaveLength(P0_TABLES.length);
+        expect(rlsRes.rows).toHaveLength(ALL_TABLES.length);
         for (const row of rlsRes.rows) {
           expect(row.relrowsecurity).toBe(true);
           expect(row.relforcerowsecurity).toBe(true);
@@ -325,6 +327,89 @@ describeIsolated(
       );
       const matches = detail.messages.filter((m) => m.clientRequestId === clientReqId);
       expect(matches).toHaveLength(1);
+    });
+
+    it("enforces case-insensitive duplicate tag uniqueness across two concurrent pool connections", async () => {
+      const baseName = `RaceTag-${randomUUID().slice(0, 8)}`;
+      const results = await Promise.allSettled([
+        servicesA.tagService.create(makeCtx(ownerA, "req-tag-a"), {
+          name: baseName,
+          color: "cyan",
+        }),
+        servicesB.tagService.create(makeCtx(ownerA, "req-tag-b"), {
+          name: `  ${baseName.toLowerCase()}  `,
+          color: "coral",
+        }),
+      ]);
+
+      const fulfilled = results.filter((r) => r.status === "fulfilled");
+      const rejected = results.filter((r): r is PromiseRejectedResult => r.status === "rejected");
+      expect(fulfilled).toHaveLength(1);
+      expect(rejected).toHaveLength(1);
+      expect(rejected[0]?.reason).toBeInstanceOf(ConflictError);
+    });
+
+    it("handles concurrent tag attach and detach idempotently across two separate pool connections", async () => {
+      const task = await servicesA.taskService.create(makeCtx(ownerA, "req-tt-task"), {
+        title: "Tag race task",
+      });
+      const tag = await servicesA.tagService.create(makeCtx(ownerA, "req-tt-tag"), {
+        name: `AttachTag-${randomUUID().slice(0, 8)}`,
+        color: "green",
+      });
+
+      const attachResults = await Promise.allSettled([
+        servicesA.tagService.attachToTask(makeCtx(ownerA, "req-tt-att-a"), task.id, tag.id),
+        servicesB.tagService.attachToTask(makeCtx(ownerA, "req-tt-att-b"), task.id, tag.id),
+      ]);
+      expect(attachResults.every((r) => r.status === "fulfilled")).toBe(true);
+
+      const attachedTags = await servicesA.tagService.listByTaskId(
+        makeCtx(ownerA, "req-tt-list-1"),
+        task.id,
+      );
+      expect(attachedTags.filter((t) => t.id === tag.id)).toHaveLength(1);
+
+      const detachResults = await Promise.allSettled([
+        servicesA.tagService.detachFromTask(makeCtx(ownerA, "req-tt-det-a"), task.id, tag.id),
+        servicesB.tagService.detachFromTask(makeCtx(ownerA, "req-tt-det-b"), task.id, tag.id),
+      ]);
+      expect(detachResults.every((r) => r.status === "fulfilled")).toBe(true);
+
+      const remainingTags = await servicesA.tagService.listByTaskId(
+        makeCtx(ownerA, "req-tt-list-2"),
+        task.id,
+      );
+      expect(remainingTags.filter((t) => t.id === tag.id)).toHaveLength(0);
+    });
+
+    it("preserves consistent task state during concurrent list deletion and task update", async () => {
+      const list = await servicesA.listService.create(makeCtx(ownerA, "req-ld-list"), {
+        name: `DeleteRace-${randomUUID().slice(0, 8)}`,
+        color: "lavender",
+      });
+      const task = await servicesA.taskService.create(makeCtx(ownerA, "req-ld-task"), {
+        title: "List delete race task",
+        projectId: asProjectId(list.id),
+      });
+
+      const results = await Promise.allSettled([
+        servicesA.listService.delete(makeCtx(ownerA, "req-ld-del"), list.id),
+        servicesB.taskService.update(makeCtx(ownerA, "req-ld-upd"), task.id, {
+          title: "Updated during delete",
+        }),
+      ]);
+      expect(results.every((r) => r.status === "fulfilled")).toBe(true);
+
+      const finalTask = await servicesA.taskService.getById(
+        makeCtx(ownerA, "req-ld-verify"),
+        task.id,
+      );
+      expect(finalTask.projectId).toBeNull();
+      expect(finalTask.title).toBe("Updated during delete");
+
+      const remainingLists = await servicesA.listService.listAll(makeCtx(ownerA, "req-ld-lists"));
+      expect(remainingLists.some((l) => l.id === list.id)).toBe(false);
     });
   },
 );

@@ -1,24 +1,24 @@
 import { randomUUID } from "node:crypto";
-import fs from "node:fs";
 import path from "node:path";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import type { QueryResult, QueryResultRow } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { resolveMigrationDatabaseUrl, resolveTestDatabaseConfig } from "@/infrastructure/env";
-import {
-  createPostgresClient,
-  type PostgresClientHandle,
-  type PostgresPoolLike,
-} from "@/repositories/drizzle/client";
+import type { PostgresClientHandle, PostgresPoolLike } from "@/repositories/drizzle/client";
+import { createPgTestClients } from "../../shared/pg-test-client";
 
 const WORKSPACE_ROOT = path.resolve(__dirname, "../../..");
 const MIGRATIONS_FOLDER = path.join(WORKSPACE_ROOT, "drizzle");
+const EXPECTED_MIGRATION_COUNT = 3;
 
-const P0_TABLES = [
+const ALL_TABLES = [
   "agent_runs",
   "conversations",
+  "lists",
   "messages",
   "pending_actions",
+  "sticky_notes",
+  "tags",
+  "task_tags",
   "tasks",
   "tool_executions",
 ] as const;
@@ -55,30 +55,9 @@ describe("WP-2D Live PostgreSQL Migrations & Schema Validation", () => {
   let runtimeClient: PostgresClientHandle | undefined;
 
   beforeAll(() => {
-    // Require explicit isolated automated-test environment configuration; never fall back to mocks or dev/prod.
-    const migrationUrl = resolveMigrationDatabaseUrl(process.env, "test");
-    const runtimeConfig = resolveTestDatabaseConfig(process.env);
-    const defaultSupabaseCaPath = path.join(WORKSPACE_ROOT, "certs/prod-ca-2021.crt");
-    const resolvedSslCaCertPath =
-      runtimeConfig.sslCaCertPath ??
-      (fs.existsSync(defaultSupabaseCaPath) ? defaultSupabaseCaPath : undefined);
-
-    migratorClient = createPostgresClient({
-      config: {
-        ...runtimeConfig,
-        connectionString: migrationUrl,
-        maxPoolSize: 2,
-        ...(resolvedSslCaCertPath !== undefined ? { sslCaCertPath: resolvedSslCaCertPath } : {}),
-      },
-    });
-
-    runtimeClient = createPostgresClient({
-      config: {
-        ...runtimeConfig,
-        maxPoolSize: 2,
-        ...(resolvedSslCaCertPath !== undefined ? { sslCaCertPath: resolvedSslCaCertPath } : {}),
-      },
-    });
+    const clients = createPgTestClients({ maxPoolSize: 2 });
+    migratorClient = clients.migratorClient;
+    runtimeClient = clients.runtimeClient;
   });
 
   afterAll(async () => {
@@ -96,10 +75,16 @@ describe("WP-2D Live PostgreSQL Migrations & Schema Validation", () => {
     expect(runtimeHealth.serverVersionNum).toBeGreaterThanOrEqual(150_000);
   });
 
-  it("applies Drizzle migrations deterministically, records migration history, and handles re-runs idempotently", async () => {
-    await migrate(migratorClient!.db, { migrationsFolder: MIGRATIONS_FOLDER });
-    // Second run must be a no-op without duplicating journal entries
-    await migrate(migratorClient!.db, { migrationsFolder: MIGRATIONS_FOLDER });
+  it("validates migration history state: complete Drizzle history (3), psql-applied schema (no history), and rejects incomplete/inconsistent history", async () => {
+    const historyTableCheck = await queryPool<{ exists: boolean }>(
+      migratorClient!.pool,
+      `SELECT to_regclass('"drizzle"."__drizzle_migrations"') IS NOT NULL AS exists`,
+    );
+
+    if (!historyTableCheck.rows[0]?.exists) {
+      // Case 1: Database migrated via psql -f (CI path) — do NOT re-run Drizzle migrate() on top.
+      return;
+    }
 
     const historyResult = await queryPool<{
       id: number;
@@ -110,17 +95,32 @@ describe("WP-2D Live PostgreSQL Migrations & Schema Validation", () => {
       `SELECT id, hash, created_at FROM "drizzle"."__drizzle_migrations" ORDER BY id ASC`,
     );
 
-    expect(historyResult.rows).toHaveLength(2);
-    expect(historyResult.rows[0]?.hash).toBeTruthy();
-    expect(historyResult.rows[1]?.hash).toBeTruthy();
+    if (historyResult.rows.length === 0) {
+      // Case 1b: Empty journal table (psql-migrated schema) — avoid double-running migrate().
+      return;
+    }
+
+    // Case 3: Incomplete or inconsistent history MUST fail explicitly.
+    expect(historyResult.rows).toHaveLength(EXPECTED_MIGRATION_COUNT);
+    for (const row of historyResult.rows) {
+      expect(row.hash).toBeTruthy();
+    }
+
+    // Case 2: Complete Drizzle history — verify re-running migrate() is a no-op.
+    await migrate(migratorClient!.db, { migrationsFolder: MIGRATIONS_FOLDER });
+    const afterRerun = await queryPool<{ id: number }>(
+      migratorClient!.pool,
+      `SELECT id FROM "drizzle"."__drizzle_migrations" ORDER BY id ASC`,
+    );
+    expect(afterRerun.rows).toHaveLength(EXPECTED_MIGRATION_COUNT);
   });
 
-  it("introspects exact 6 P0 tables, 7 enums, CHECK constraints, partial indexes, roles, and PG15+ composite FKs", async () => {
+  it("introspects exact 10 tables (6 P0 + 4 WP-4C), 7 enums, CHECK constraints, indexes, roles, and composite FKs", async () => {
     const tablesRes = await queryPool<{ tablename: string }>(
       migratorClient!.pool,
       `SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename ASC`,
     );
-    expect(tablesRes.rows.map((r) => r.tablename)).toEqual([...P0_TABLES]);
+    expect(tablesRes.rows.map((r) => r.tablename)).toEqual([...ALL_TABLES]);
 
     const enumsRes = await queryPool<{ typname: string }>(
       migratorClient!.pool,
@@ -166,6 +166,8 @@ describe("WP-2D Live PostgreSQL Migrations & Schema Validation", () => {
     expect(fkByName.get("agent_runs_conversation_same_owner_fk")?.definition).toContain(
       "ON DELETE CASCADE",
     );
+    expect(fkByName.get("task_tags_task_same_owner_fk")?.definition).toContain("ON DELETE CASCADE");
+    expect(fkByName.get("task_tags_tag_same_owner_fk")?.definition).toContain("ON DELETE CASCADE");
 
     const checksRes = await queryPool<{ conname: string }>(
       migratorClient!.pool,
@@ -181,6 +183,9 @@ describe("WP-2D Live PostgreSQL Migrations & Schema Validation", () => {
     expect(checkNames).toContain("tasks_completed_at_consistency_chk");
     expect(checkNames).toContain("pending_actions_expiry_order_chk");
     expect(checkNames).toContain("agent_runs_completed_consistency_chk");
+    expect(checkNames).toContain("lists_color_chk");
+    expect(checkNames).toContain("tags_name_chk");
+    expect(checkNames).toContain("sticky_notes_content_chk");
 
     const idxRes = await queryPool<{ indexname: string }>(
       migratorClient!.pool,
@@ -194,9 +199,14 @@ describe("WP-2D Live PostgreSQL Migrations & Schema Validation", () => {
       "tasks_due_desc_idx",
       "tasks_scheduled_start_idx",
       "tasks_parent_task_idx",
+      "tasks_owner_active_project_idx",
       "pending_actions_owner_status_expires_idx",
       "agent_runs_owner_conv_started_idx",
       "tool_executions_owner_run_step_idx",
+      "lists_owner_sort_idx",
+      "tags_owner_name_lower_uq",
+      "task_tags_owner_tag_idx",
+      "sticky_notes_owner_sort_idx",
     ]) {
       expect(indexNames).toContain(expectedIdx);
     }
@@ -213,7 +223,7 @@ describe("WP-2D Live PostgreSQL Migrations & Schema Validation", () => {
        WHERE n.nspname = 'public' AND cls.relkind = 'r'
        ORDER BY cls.relname ASC`,
     );
-    expect(rlsRes.rows).toHaveLength(6);
+    expect(rlsRes.rows).toHaveLength(ALL_TABLES.length);
     for (const row of rlsRes.rows) {
       expect(row.relrowsecurity).toBe(true);
       expect(row.relforcerowsecurity).toBe(true);

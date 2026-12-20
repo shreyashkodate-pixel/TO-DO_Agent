@@ -1,23 +1,15 @@
 import { randomUUID } from "node:crypto";
-import fs from "node:fs";
-import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { asOwnerId, asPendingActionId, asTaskId } from "@/domain/ids";
-import {
-  parseEnv,
-  resolveMigrationDatabaseUrl,
-  resolveTestDatabaseConfig,
-} from "@/infrastructure/env";
+import { parseEnv } from "@/infrastructure/env";
 import { ConflictError, ForbiddenError, ValidationError } from "@/infrastructure/errors";
 import {
-  createPostgresClient,
   type PostgresClientHandle,
   type PostgresPoolClientLike,
   type PostgresPoolLike,
 } from "@/repositories/drizzle";
 import { createPostgresServicesRuntime } from "@/services/storage-runtime";
-
-const WORKSPACE_ROOT = path.resolve(__dirname, "../../..");
+import { createPgTestClients } from "../../shared/pg-test-client";
 
 async function withRolledBackSavepointProxy<T>(
   pool: PostgresPoolLike,
@@ -106,20 +98,9 @@ describe("WP-2H Live PostgreSQL Consistency, Hierarchy, Purge & Integrity Enforc
   let migratorClient: PostgresClientHandle | undefined;
 
   beforeAll(() => {
-    const migrationUrl = resolveMigrationDatabaseUrl(process.env, "test");
-    const runtimeConfig = resolveTestDatabaseConfig(process.env);
-    const defaultCa = path.join(WORKSPACE_ROOT, "certs/prod-ca-2021.crt");
-    const sslCaCertPath =
-      runtimeConfig.sslCaCertPath ?? (fs.existsSync(defaultCa) ? defaultCa : undefined);
-
-    migratorClient = createPostgresClient({
-      config: {
-        ...runtimeConfig,
-        connectionString: migrationUrl,
-        maxPoolSize: 2,
-        ...(sslCaCertPath !== undefined ? { sslCaCertPath } : {}),
-      },
-    });
+    const clients = createPgTestClients({ maxPoolSize: 2 });
+    migratorClient = clients.migratorClient;
+    void clients.runtimeClient.close().catch(() => undefined);
   });
 
   afterAll(async () => {

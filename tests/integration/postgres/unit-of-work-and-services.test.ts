@@ -1,24 +1,16 @@
-import fs from "node:fs";
-import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { GET as getReady } from "@/app/api/ready/route";
 import { createApiRuntime, resetApiRuntime, setTestApiRuntime } from "@/app/api/_lib/runtime";
 import { asOwnerId } from "@/domain/ids";
-import {
-  parseEnv,
-  resolveMigrationDatabaseUrl,
-  resolveTestDatabaseConfig,
-} from "@/infrastructure/env";
+import { parseEnv } from "@/infrastructure/env";
 import { ConflictError, ForbiddenError } from "@/infrastructure/errors";
 import {
-  createPostgresClient,
   type PostgresClientHandle,
   type PostgresPoolClientLike,
   type PostgresPoolLike,
 } from "@/repositories/drizzle";
 import { createPostgresServicesRuntime } from "@/services/storage-runtime";
-
-const WORKSPACE_ROOT = path.resolve(__dirname, "../../..");
+import { createPgTestClients } from "../../shared/pg-test-client";
 
 /**
  * Proxies one real PostgreSQL connection inside an uncommitted `BEGIN ... ROLLBACK` outer tx
@@ -89,28 +81,9 @@ describe("WP-2F Live PostgreSQL UnitOfWork, Nested Savepoints, Service Integrati
   let runtimeClient: PostgresClientHandle | undefined;
 
   beforeAll(() => {
-    const migrationUrl = resolveMigrationDatabaseUrl(process.env, "test");
-    const runtimeConfig = resolveTestDatabaseConfig(process.env);
-    const defaultCa = path.join(WORKSPACE_ROOT, "certs/prod-ca-2021.crt");
-    const sslCaCertPath =
-      runtimeConfig.sslCaCertPath ?? (fs.existsSync(defaultCa) ? defaultCa : undefined);
-
-    migratorClient = createPostgresClient({
-      config: {
-        ...runtimeConfig,
-        connectionString: migrationUrl,
-        maxPoolSize: 2,
-        ...(sslCaCertPath !== undefined ? { sslCaCertPath } : {}),
-      },
-    });
-
-    runtimeClient = createPostgresClient({
-      config: {
-        ...runtimeConfig,
-        maxPoolSize: 2,
-        ...(sslCaCertPath !== undefined ? { sslCaCertPath } : {}),
-      },
-    });
+    const clients = createPgTestClients({ maxPoolSize: 2 });
+    migratorClient = clients.migratorClient;
+    runtimeClient = clients.runtimeClient;
   });
 
   afterAll(async () => {

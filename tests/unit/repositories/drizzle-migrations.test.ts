@@ -32,11 +32,12 @@ describe("WP-2D Drizzle migration artifacts & SQL contract", () => {
 
     const journal = JSON.parse(fs.readFileSync(journalPath, "utf8")) as JournalFile;
     expect(journal.dialect).toBe("postgresql");
-    expect(journal.entries).toHaveLength(2);
+    expect(journal.entries).toHaveLength(3);
 
     expect(journal.entries.map((e) => ({ idx: e.idx, tag: e.tag }))).toEqual([
       { idx: 0, tag: "0000_p0_core_schema" },
       { idx: 1, tag: "0001_pg15_composite_fk_and_rls" },
+      { idx: 2, tag: "0002_wp4c_lists_tags_sticky_notes" },
     ]);
 
     for (const entry of journal.entries) {

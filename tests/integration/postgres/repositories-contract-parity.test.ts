@@ -1,20 +1,15 @@
-import fs from "node:fs";
-import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { asOwnerId } from "@/domain/ids";
-import { resolveMigrationDatabaseUrl, resolveTestDatabaseConfig } from "@/infrastructure/env";
 import { ForbiddenError } from "@/infrastructure/errors";
 import {
   createDrizzleRepositories,
-  createPostgresClient,
   type PostgresClientHandle,
   type PostgresPoolClientLike,
   type PostgresPoolLike,
 } from "@/repositories/drizzle";
 import { createServicesRuntime } from "@/services/storage-runtime";
+import { createPgTestClients } from "../../shared/pg-test-client";
 import { registerRepositoryContractParitySuite } from "../../shared/repository-contract-suite";
-
-const WORKSPACE_ROOT = path.resolve(__dirname, "../../..");
 
 /**
  * Wraps one real PostgreSQL connection inside an uncommitted outer transaction (`BEGIN ... ROLLBACK`)
@@ -83,28 +78,9 @@ describe("WP-2E Live PostgreSQL Repository Contract Parity & Runtime Integration
   let runtimeClient: PostgresClientHandle | undefined;
 
   beforeAll(() => {
-    const migrationUrl = resolveMigrationDatabaseUrl(process.env, "test");
-    const runtimeConfig = resolveTestDatabaseConfig(process.env);
-    const defaultCa = path.join(WORKSPACE_ROOT, "certs/prod-ca-2021.crt");
-    const sslCaCertPath =
-      runtimeConfig.sslCaCertPath ?? (fs.existsSync(defaultCa) ? defaultCa : undefined);
-
-    migratorClient = createPostgresClient({
-      config: {
-        ...runtimeConfig,
-        connectionString: migrationUrl,
-        maxPoolSize: 2,
-        ...(sslCaCertPath !== undefined ? { sslCaCertPath } : {}),
-      },
-    });
-
-    runtimeClient = createPostgresClient({
-      config: {
-        ...runtimeConfig,
-        maxPoolSize: 2,
-        ...(sslCaCertPath !== undefined ? { sslCaCertPath } : {}),
-      },
-    });
+    const clients = createPgTestClients({ maxPoolSize: 2 });
+    migratorClient = clients.migratorClient;
+    runtimeClient = clients.runtimeClient;
   });
 
   afterAll(async () => {

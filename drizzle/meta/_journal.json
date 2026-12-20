@@ -15,6 +15,13 @@
       "when": 1797426268535,
       "tag": "0001_pg15_composite_fk_and_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797426268536,
+      "tag": "0002_wp4c_lists_tags_sticky_notes",
+      "breakpoints": true
     }
   ]
 }

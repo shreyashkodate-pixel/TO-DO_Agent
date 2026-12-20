@@ -1,5 +1,3 @@
-import fs from "node:fs";
-import path from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { MockModelScenario } from "@/agent/models/types";
 import { POST as postChat } from "@/app/api/chat/route";
@@ -27,11 +25,7 @@ import { GET as listTasks, POST as createTask } from "@/app/api/tasks/route";
 import { CONVERSATION_ID_HEADER } from "@/app/api/_lib/route-handler";
 import { createApiRuntime, resetApiRuntime, setTestApiRuntime } from "@/app/api/_lib/runtime";
 import { asAgentRunId } from "@/domain/ids";
-import {
-  parseEnv,
-  resolveMigrationDatabaseUrl,
-  resolveTestDatabaseConfig,
-} from "@/infrastructure/env";
+import { parseEnv, resolveTestDatabaseConfig } from "@/infrastructure/env";
 import { ERROR_CODES } from "@/infrastructure/errors";
 import { createTestIdentityResolver } from "@/infrastructure/identity-resolver";
 import {
@@ -41,8 +35,7 @@ import {
   type PostgresPoolLike,
 } from "@/repositories/drizzle";
 import { createPostgresServicesRuntime } from "@/services/storage-runtime";
-
-const WORKSPACE_ROOT = path.resolve(__dirname, "../../..");
+import { createPgTestClients } from "../../shared/pg-test-client";
 
 /**
  * Proxies root PostgreSQL pool checkouts onto one rolled-back transaction (`0` committed rows),
@@ -144,27 +137,9 @@ describe("WP-2I Live PostgreSQL Phase 1 API, Agent Streaming, Trace & Readiness 
   let runtimeClient: PostgresClientHandle | undefined;
 
   beforeAll(() => {
-    const migrationUrl = resolveMigrationDatabaseUrl(process.env, "test");
-    const runtimeConfig = resolveTestDatabaseConfig(process.env);
-    const defaultCa = path.join(WORKSPACE_ROOT, "certs/prod-ca-2021.crt");
-    const sslCaCertPath =
-      runtimeConfig.sslCaCertPath ?? (fs.existsSync(defaultCa) ? defaultCa : undefined);
-
-    migratorClient = createPostgresClient({
-      config: {
-        ...runtimeConfig,
-        connectionString: migrationUrl,
-        sslCaCertPath,
-        maxPoolSize: 2,
-      },
-    });
-    runtimeClient = createPostgresClient({
-      config: {
-        ...runtimeConfig,
-        sslCaCertPath,
-        maxPoolSize: 2,
-      },
-    });
+    const clients = createPgTestClients({ maxPoolSize: 2 });
+    migratorClient = clients.migratorClient;
+    runtimeClient = clients.runtimeClient;
   });
 
   afterEach(() => {
