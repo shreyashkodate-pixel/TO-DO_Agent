@@ -14,6 +14,7 @@ import { GET as listTasks, POST as createTask } from "@/app/api/tasks/route";
 import { GET as listTaskTags, POST as attachTaskTag } from "@/app/api/tasks/[taskId]/tags/route";
 import { DELETE as detachTaskTag } from "@/app/api/tasks/[taskId]/tags/[tagId]/route";
 import { parseEnv } from "@/infrastructure/env";
+import { createRateLimiter } from "@/infrastructure/rate-limiter";
 
 const OWNER_A = "wp4c-owner-a";
 const OWNER_B = "wp4c-owner-b";
@@ -46,7 +47,18 @@ describe("WP-4C Core API & Persistence (Lists, Tags, Sticky Wall, Filtering, >10
       IDENTITY_MODE: "synthetic",
       ENABLE_SYNTHETIC_IDENTITY: "true",
     });
-    setTestApiRuntime(createApiRuntime({ env }));
+    setTestApiRuntime(
+      createApiRuntime({
+        env,
+        // Bulk pagination fixture creates 115 tasks in a single tight loop; inject isolated limiter.
+        rateLimiter: createRateLimiter({
+          limits: {
+            mutation: { maxRequests: 500, windowMs: 60_000 },
+            read: { maxRequests: 500, windowMs: 60_000 },
+          },
+        }),
+      }),
+    );
   });
 
   afterEach(() => {

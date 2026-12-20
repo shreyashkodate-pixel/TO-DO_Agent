@@ -8,6 +8,7 @@ export const ERROR_CODES = {
   NOT_FOUND: "NOT_FOUND",
   CONFLICT: "CONFLICT",
   CONFIRMATION_REQUIRED: "CONFIRMATION_REQUIRED",
+  PAYLOAD_TOO_LARGE: "PAYLOAD_TOO_LARGE",
   RATE_LIMITED: "RATE_LIMITED",
   MODEL_UNAVAILABLE: "MODEL_UNAVAILABLE",
   TOOL_FAILED: "TOOL_FAILED",
@@ -23,6 +24,7 @@ export const ERROR_HTTP_STATUS: Record<ErrorCode, number> = {
   NOT_FOUND: 404,
   CONFLICT: 409,
   CONFIRMATION_REQUIRED: 409,
+  PAYLOAD_TOO_LARGE: 413,
   RATE_LIMITED: 429,
   MODEL_UNAVAILABLE: 503,
   TOOL_FAILED: 502,
@@ -230,6 +232,22 @@ export class ConfirmationRequiredError extends AppError {
   ) {
     super({
       code: ERROR_CODES.CONFIRMATION_REQUIRED,
+      message,
+      details,
+      cause,
+      exposeMessage: true,
+    });
+  }
+}
+
+export class PayloadTooLargeError extends AppError {
+  constructor(
+    message = "Request body exceeds the maximum allowed size.",
+    details?: Record<string, unknown>,
+    cause?: unknown,
+  ) {
+    super({
+      code: ERROR_CODES.PAYLOAD_TOO_LARGE,
       message,
       details,
       cause,

@@ -385,7 +385,7 @@ describe("API /api/tasks full lifecycle, OD-017 concurrency/PATCH & two-owner is
         body: JSON.stringify({ title: "x", description: "a".repeat(70_000) }),
       }),
     );
-    expect(oversized.status).toBe(400);
+    expect(oversized.status).toBe(413);
 
     const forgedCreate = await createTask(
       new Request("http://localhost/api/tasks", {

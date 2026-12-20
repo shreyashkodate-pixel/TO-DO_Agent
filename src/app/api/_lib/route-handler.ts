@@ -6,7 +6,14 @@ import {
   buildSuccessEnvelope,
   type SuccessEnvelopeOptions,
 } from "@/infrastructure/response";
-import { ValidationError } from "@/infrastructure/errors";
+import { PayloadTooLargeError, RateLimitedError, ValidationError } from "@/infrastructure/errors";
+import { validateRequestOrigin } from "@/infrastructure/origin-guard";
+import {
+  buildRateLimitHeaders,
+  extractClientIp,
+  getSharedRateLimiter,
+  resolveRateLimitBucket,
+} from "@/infrastructure/rate-limiter";
 import {
   REQUEST_ID_HEADER,
   resolveCorrelationId,
@@ -15,7 +22,7 @@ import {
 import { assertValidIanaTimezone } from "@/lib/date-time";
 import { createServiceContext, type ServiceContext } from "@/services/service-context";
 import { MAX_HTTP_JSON_BODY_BYTES } from "@/validation/api";
-import { getApiRuntime, type ApiRuntime } from "./runtime";
+import { getApiRuntime, hasCustomApiRuntime, type ApiRuntime } from "./runtime";
 
 export const TIMEZONE_HEADER = "x-timezone";
 export const CONVERSATION_ID_HEADER = "x-conversation-id";
@@ -55,18 +62,94 @@ export function resolveRequestTimezone(request: Request): string {
   }
 }
 
+function parseContentLength(headerValue: string | null): number | null {
+  if (headerValue === null) {
+    return null;
+  }
+  const trimmed = headerValue.trim();
+  if (!/^\d+$/.test(trimmed)) {
+    return null;
+  }
+  const parsed = Number(trimmed);
+  return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : null;
+}
+
+function concatenateChunks(chunks: readonly Uint8Array[], totalBytes: number): Uint8Array {
+  const combined = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    combined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return combined;
+}
+
+function applyHeaders(target: Headers, extraHeaders?: Record<string, string>): void {
+  if (!extraHeaders) {
+    return;
+  }
+  for (const [key, value] of Object.entries(extraHeaders)) {
+    target.set(key, value);
+  }
+}
+
 /**
- * Parses JSON request bodies cleanly with strict byte limits, treating optional empty bodies as `{}`.
+ * Parses JSON request bodies cleanly with strict streaming byte limits (HTTP 413 on overflow),
+ * rejecting oversized payloads without buffering the full body in memory.
  */
 export async function parseJsonRequestBody(
   request: Request,
   options: { readonly allowEmptyBody?: boolean; readonly maxBytes?: number } = {},
 ): Promise<unknown> {
   const maxBytes = options.maxBytes ?? MAX_HTTP_JSON_BODY_BYTES;
-  const rawText = await request.text();
 
-  if (Buffer.byteLength(rawText, "utf8") > maxBytes) {
-    throw new ValidationError(`Request JSON body exceeds maximum size of ${maxBytes} bytes.`);
+  const declaredLength = parseContentLength(request.headers.get("content-length"));
+  if (declaredLength !== null && declaredLength > maxBytes) {
+    void request.body?.cancel().catch(() => undefined);
+    throw new PayloadTooLargeError(`Request JSON body exceeds maximum size of ${maxBytes} bytes.`);
+  }
+
+  let rawBytes: Uint8Array;
+  if (request.body === null) {
+    rawBytes = new Uint8Array(0);
+  } else {
+    const reader = request.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let totalBytes = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) {
+          break;
+        }
+        if (value === undefined || value.byteLength === 0) {
+          continue;
+        }
+        totalBytes += value.byteLength;
+        if (totalBytes > maxBytes) {
+          await reader.cancel().catch(() => undefined);
+          throw new PayloadTooLargeError(
+            `Request JSON body exceeds maximum size of ${maxBytes} bytes.`,
+          );
+        }
+        chunks.push(value);
+      }
+    } catch (err) {
+      if (err instanceof PayloadTooLargeError) {
+        throw err;
+      }
+      throw new ValidationError("Request body could not be read.");
+    } finally {
+      reader.releaseLock();
+    }
+    rawBytes = concatenateChunks(chunks, totalBytes);
+  }
+
+  let rawText: string;
+  try {
+    rawText = new TextDecoder("utf-8", { fatal: true }).decode(rawBytes);
+  } catch {
+    throw new ValidationError("Request body must be valid UTF-8 JSON.");
   }
 
   if (rawText.trim().length === 0) {
@@ -102,21 +185,36 @@ export function jsonSuccess<T>(
   });
 }
 
-export function toHttpErrorResponse(err: unknown, requestId: string): NextResponse {
+export function toHttpErrorResponse(
+  err: unknown,
+  requestId: string,
+  extraHeaders?: Record<string, string>,
+): NextResponse {
   const normalizedErr =
     err instanceof DomainInvariantError ? new ValidationError(err.message, err.details, err) : err;
   const envelope = buildErrorEnvelope(normalizedErr);
   return NextResponse.json(envelope.body, {
     status: envelope.statusCode,
     headers: {
+      ...(extraHeaders ?? {}),
       [REQUEST_ID_HEADER]: requestId,
     },
   });
 }
 
+function getRequestPathname(request: Request): string {
+  try {
+    return new URL(request.url).pathname;
+  } catch {
+    return "/";
+  }
+}
+
 /**
- * Shared adapter for authenticated Phase 1 API routes:
- * resolves requestId, IANA timezone, fail-closed server identity, and centralized error envelopes.
+ * Shared adapter for authenticated API routes:
+ * resolves requestId, enforces same-origin on mutations, validates IANA timezone,
+ * resolves fail-closed server identity, enforces shared per-process rate limits,
+ * and maps errors to safe envelopes.
  */
 export async function withAuthenticatedApi(
   request: Request,
@@ -126,12 +224,24 @@ export async function withAuthenticatedApi(
 
   return runWithRequestContext(requestId, async () => {
     let runtime: ApiRuntime | undefined;
+    let rateLimitHeaders: Record<string, string> | undefined;
     try {
+      validateRequestOrigin(request);
       runtime = getApiRuntime();
       const timezone = resolveRequestTimezone(request);
       const identity = await runtime.identityResolver.resolve({
         headers: headersToRecord(request.headers),
       });
+
+      const bucket = resolveRateLimitBucket(getRequestPathname(request), request.method);
+      const limitResult = runtime.rateLimiter.consume(bucket, `owner:${identity.ownerId}`);
+      rateLimitHeaders = buildRateLimitHeaders(limitResult);
+      if (!limitResult.allowed) {
+        throw new RateLimitedError("Rate limit exceeded. Please try again later.", {
+          bucket: limitResult.bucket,
+          retryAfterSeconds: limitResult.retryAfterSeconds,
+        });
+      }
 
       const trustedContext: TrustedRequestContext = {
         identity,
@@ -153,6 +263,7 @@ export async function withAuthenticatedApi(
         serviceContext,
       });
 
+      applyHeaders(response.headers, rateLimitHeaders);
       response.headers.set(REQUEST_ID_HEADER, requestId);
       return response;
     } catch (err) {
@@ -160,7 +271,7 @@ export async function withAuthenticatedApi(
         requestId,
         errorName: err instanceof Error ? err.name : "UnknownError",
       });
-      return toHttpErrorResponse(err, requestId);
+      return toHttpErrorResponse(err, requestId, rateLimitHeaders);
     }
   });
 }
@@ -175,12 +286,24 @@ export async function withPublicApi(
   const requestId = resolveCorrelationId(request.headers.get(REQUEST_ID_HEADER));
 
   return runWithRequestContext(requestId, async () => {
+    let rateLimitHeaders: Record<string, string> | undefined;
     try {
+      const limiter = hasCustomApiRuntime() ? getApiRuntime().rateLimiter : getSharedRateLimiter();
+      const limitResult = limiter.consume("public", `ip:${extractClientIp(request)}`);
+      rateLimitHeaders = buildRateLimitHeaders(limitResult);
+      if (!limitResult.allowed) {
+        throw new RateLimitedError("Rate limit exceeded. Please try again later.", {
+          bucket: limitResult.bucket,
+          retryAfterSeconds: limitResult.retryAfterSeconds,
+        });
+      }
+
       const response = await handler({ request, requestId });
+      applyHeaders(response.headers, rateLimitHeaders);
       response.headers.set(REQUEST_ID_HEADER, requestId);
       return response;
     } catch (err) {
-      return toHttpErrorResponse(err, requestId);
+      return toHttpErrorResponse(err, requestId, rateLimitHeaders);
     }
   });
 }

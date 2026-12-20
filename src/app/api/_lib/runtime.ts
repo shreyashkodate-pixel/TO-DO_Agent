@@ -7,6 +7,7 @@ import type { IdentityResolver } from "@/domain/identity";
 import { getEnv, type AppEnv } from "@/infrastructure/env";
 import { FailClosedIdentityResolver } from "@/infrastructure/identity-resolver";
 import { createLogger, type Logger } from "@/infrastructure/logger";
+import { getSharedRateLimiter, type RateLimiter } from "@/infrastructure/rate-limiter";
 import type { ServiceClock } from "@/services/service-context";
 import { createServicesRuntime, type ServicesRuntime } from "@/services/storage-runtime";
 
@@ -16,6 +17,7 @@ export interface ApiRuntime {
   readonly services: ServicesRuntime;
   readonly orchestratorRuntime: DefaultOrchestratorRuntime;
   readonly identityResolver: IdentityResolver;
+  readonly rateLimiter: RateLimiter;
 }
 
 export interface CreateApiRuntimeOptions {
@@ -24,6 +26,7 @@ export interface CreateApiRuntimeOptions {
   readonly logger?: Logger;
   readonly identityResolver?: IdentityResolver;
   readonly services?: ServicesRuntime;
+  readonly rateLimiter?: RateLimiter;
   readonly orchestratorOverrides?: Partial<
     Omit<
       DefaultOrchestratorRuntimeDependencies,
@@ -72,12 +75,15 @@ export function createApiRuntime(options: CreateApiRuntimeOptions = {}): ApiRunt
       allowDevHeaderOverride: env.syntheticIdentityEnabled && env.effectiveEnv === "development",
     });
 
+  const rateLimiter = options.rateLimiter ?? getSharedRateLimiter();
+
   return {
     env,
     logger,
     services,
     orchestratorRuntime,
     identityResolver,
+    rateLimiter,
   };
 }
 

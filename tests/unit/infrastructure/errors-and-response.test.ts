@@ -10,6 +10,7 @@ import {
   InternalError,
   ModelUnavailableError,
   NotFoundError,
+  PayloadTooLargeError,
   RateLimitedError,
   ToolFailedError,
   UnauthorizedError,
@@ -22,7 +23,7 @@ import { runWithRequestContext } from "@/infrastructure/request-context";
 import { buildErrorEnvelope, buildSuccessEnvelope } from "@/infrastructure/response";
 
 describe("errors and response envelopes", () => {
-  it("maps all 10 error codes to expected HTTP statuses", () => {
+  it("maps all 11 error codes to expected HTTP statuses", () => {
     const instances: Array<[AppError, string, number]> = [
       [new ValidationError(), ERROR_CODES.VALIDATION_ERROR, 400],
       [new UnauthorizedError(), ERROR_CODES.UNAUTHORIZED, 401],
@@ -30,13 +31,14 @@ describe("errors and response envelopes", () => {
       [new NotFoundError(), ERROR_CODES.NOT_FOUND, 404],
       [new ConflictError(), ERROR_CODES.CONFLICT, 409],
       [new ConfirmationRequiredError(), ERROR_CODES.CONFIRMATION_REQUIRED, 409],
+      [new PayloadTooLargeError(), ERROR_CODES.PAYLOAD_TOO_LARGE, 413],
       [new RateLimitedError(), ERROR_CODES.RATE_LIMITED, 429],
       [new ModelUnavailableError(), ERROR_CODES.MODEL_UNAVAILABLE, 503],
       [new ToolFailedError(), ERROR_CODES.TOOL_FAILED, 502],
       [new InternalError(), ERROR_CODES.INTERNAL, 500],
     ];
 
-    expect(Object.keys(ERROR_CODES)).toHaveLength(10);
+    expect(Object.keys(ERROR_CODES)).toHaveLength(11);
     for (const [err, code, status] of instances) {
       expect(err.code).toBe(code);
       expect(err.statusCode).toBe(status);
