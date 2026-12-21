@@ -7,6 +7,7 @@ import {
   type SuccessEnvelopeOptions,
 } from "@/infrastructure/response";
 import { PayloadTooLargeError, RateLimitedError, ValidationError } from "@/infrastructure/errors";
+import { createLogger } from "@/infrastructure/logger";
 import { validateRequestOrigin } from "@/infrastructure/origin-guard";
 import {
   buildRateLimitHeaders,
@@ -267,10 +268,18 @@ export async function withAuthenticatedApi(
       response.headers.set(REQUEST_ID_HEADER, requestId);
       return response;
     } catch (err) {
-      runtime?.logger.warn("api.request_failed", {
-        requestId,
-        errorName: err instanceof Error ? err.name : "UnknownError",
-      });
+      const errorName = err instanceof Error ? err.name : "UnknownError";
+      if (runtime) {
+        runtime.logger.warn("api.request_failed", {
+          requestId,
+          errorName,
+        });
+      } else {
+        createLogger({ level: "warn", service: "to-do-api" }).warn("api.runtime_init_failed", {
+          requestId,
+          errorName,
+        });
+      }
       return toHttpErrorResponse(err, requestId, rateLimitHeaders);
     }
   });

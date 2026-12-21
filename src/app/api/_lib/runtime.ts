@@ -87,29 +87,45 @@ export function createApiRuntime(options: CreateApiRuntimeOptions = {}): ApiRunt
   };
 }
 
-let activeRuntime: ApiRuntime | null = null;
+const API_RUNTIME_SYMBOL = Symbol.for("karya.sharedApiRuntime");
+
+type GlobalWithApiRuntime = typeof globalThis & {
+  [API_RUNTIME_SYMBOL]?: ApiRuntime | null;
+};
+
+function getGlobalRuntimeSlot(): ApiRuntime | null {
+  return (globalThis as GlobalWithApiRuntime)[API_RUNTIME_SYMBOL] ?? null;
+}
+
+function setGlobalRuntimeSlot(runtime: ApiRuntime | null): void {
+  (globalThis as GlobalWithApiRuntime)[API_RUNTIME_SYMBOL] = runtime;
+}
 
 /**
  * Returns the active API runtime container (or a deterministic test override when set).
+ * Stored on globalThis so separate Next.js route bundles in the same Node.js process
+ * share one runtime container (critical for STORAGE_MODE=memory and pool reuse).
  */
 export function getApiRuntime(): ApiRuntime {
-  if (activeRuntime === null) {
-    activeRuntime = createApiRuntime();
+  let active = getGlobalRuntimeSlot();
+  if (active === null) {
+    active = createApiRuntime();
+    setGlobalRuntimeSlot(active);
   }
-  return activeRuntime;
+  return active;
 }
 
 export function hasCustomApiRuntime(): boolean {
-  return activeRuntime !== null;
+  return getGlobalRuntimeSlot() !== null;
 }
 
 export function setTestApiRuntime(runtime: ApiRuntime | null): void {
-  activeRuntime = runtime;
+  setGlobalRuntimeSlot(runtime);
 }
 
 export function resetApiRuntime(): void {
-  const previous = activeRuntime;
-  activeRuntime = null;
+  const previous = getGlobalRuntimeSlot();
+  setGlobalRuntimeSlot(null);
   if (previous !== null) {
     void previous.services.close().catch(() => undefined);
   }
@@ -119,8 +135,8 @@ export function resetApiRuntime(): void {
  * Awaits clean disposal of the active API runtime (including any owned PostgreSQL pool).
  */
 export async function disposeApiRuntime(): Promise<void> {
-  const previous = activeRuntime;
-  activeRuntime = null;
+  const previous = getGlobalRuntimeSlot();
+  setGlobalRuntimeSlot(null);
   if (previous !== null) {
     await previous.services.close();
   }

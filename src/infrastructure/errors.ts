@@ -135,10 +135,26 @@ export interface AppErrorOptions {
   exposeMessage?: boolean;
 }
 
+const APP_ERROR_MARKER = Symbol.for("karya.AppError");
+
+function isCrossBundleAppError(error: unknown): error is AppError {
+  if (typeof error !== "object" || error === null) {
+    return false;
+  }
+  const candidate = error as Record<PropertyKey, unknown>;
+  return (
+    candidate[APP_ERROR_MARKER] === true &&
+    typeof candidate.code === "string" &&
+    candidate.code in ERROR_CODES &&
+    typeof candidate.message === "string"
+  );
+}
+
 /**
  * Base application error carrying a stable ErrorCode, HTTP status mapping, and safe client flags.
  */
 export class AppError extends Error {
+  readonly [APP_ERROR_MARKER] = true as const;
   readonly code: ErrorCode;
   readonly statusCode: number;
   readonly details?: Record<string, unknown>;
@@ -314,6 +330,17 @@ export function normalizeZodError(error: z.ZodError, message?: string): Validati
 export function normalizeError(error: unknown): AppError {
   if (error instanceof AppError) {
     return error;
+  }
+
+  if (isCrossBundleAppError(error)) {
+    return new AppError({
+      code: error.code,
+      message: error.message,
+      statusCode: typeof error.statusCode === "number" ? error.statusCode : undefined,
+      details: error.details,
+      exposeMessage: typeof error.exposeMessage === "boolean" ? error.exposeMessage : undefined,
+      cause: error,
+    });
   }
 
   if (error instanceof z.ZodError) {
