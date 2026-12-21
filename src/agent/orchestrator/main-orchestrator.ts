@@ -396,13 +396,31 @@ export class MainOrchestrator {
             });
 
             if (specialistResult.aborted || runAbortController.signal.aborted) {
-              finalStatus = timedOut ? "FAILED" : "CANCELLED";
-              errorCode = timedOut ? ERROR_CODES.MODEL_UNAVAILABLE : null;
-              if (timedOut) {
+              if (timedOut && pendingConfirmations.length > 0) {
+                const uniqueIds = [...new Set(pendingConfirmations)];
+                const recoveryId = `confirm-recovery-${runId}`;
+                const recoveryText = `Deletion has NOT been executed yet. Confirmation is required before deleting (confirmationId: ${uniqueIds.join(", ")}). Please confirm or cancel to proceed.`;
+                writer.write({ type: "text-start", id: recoveryId });
+                writer.write({ type: "text-delta", id: recoveryId, delta: recoveryText });
+                writer.write({ type: "text-end", id: recoveryId });
+                textSegments.push(recoveryText);
+                collectedParts.push({ type: "text", text: recoveryText });
+                finalStatus = "PARTIAL";
+                errorCode = ERROR_CODES.MODEL_UNAVAILABLE;
                 writer.write({
                   type: "error",
-                  errorText: "The orchestration request timed out.",
+                  errorText:
+                    "The orchestration request timed out after creating a pending confirmation.",
                 });
+              } else {
+                finalStatus = timedOut ? "FAILED" : "CANCELLED";
+                errorCode = timedOut ? ERROR_CODES.MODEL_UNAVAILABLE : null;
+                if (timedOut) {
+                  writer.write({
+                    type: "error",
+                    errorText: "The orchestration request timed out.",
+                  });
+                }
               }
               break;
             }
