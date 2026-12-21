@@ -16,10 +16,11 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useOptionalConversationSession } from "@/lib/frontend/chat/conversation-session";
 import { cn } from "@/lib/frontend/cn";
+import { useLists } from "@/lib/frontend/hooks/use-organization";
 import { useTaskList } from "@/lib/frontend/hooks/use-tasks";
 import { isTaskOverdue } from "@/lib/frontend/tasks/task-formatting";
 import type { TaskDto, TaskPriority, TaskViewFilter } from "@/lib/frontend/types";
-import { SEEDED_V2_LISTS } from "@/lib/frontend/v2-presentation-state";
+import { LIST_COLOR_SWATCHES } from "@/lib/frontend/v2-presentation-state";
 import { InlineAddTaskRow } from "./inline-add-task-row";
 import { PurgeConfirmationModal } from "./purge-confirmation-modal";
 import { TaskDetailPanel } from "./task-detail-panel";
@@ -74,6 +75,8 @@ export function TaskListWorkspace({
   const [purgeTarget, setPurgeTarget] = useState<TaskDto | null>(null);
 
   const session = useOptionalConversationSession();
+  const listsQuery = useLists();
+  const availableLists = useMemo(() => listsQuery.data ?? [], [listsQuery.data]);
 
   const queryParams = useMemo(
     () => ({
@@ -149,15 +152,20 @@ export function TaskListWorkspace({
         items: tasks.filter((t) => t.priority === pg.key),
       })).filter((g) => g.items.length > 0);
     }
-    const listGroups = SEEDED_V2_LISTS.map((l) => ({
-      id: `list-${l.id}`,
-      label: l.name,
-      bg: l.pillBg,
-      fg: l.pillFg,
-      items: tasks.filter((t) => t.projectId === l.id),
-    })).filter((g) => g.items.length > 0);
+    const listGroups = availableLists
+      .map((l) => {
+        const swatch = LIST_COLOR_SWATCHES.find((s) => s.id === l.color) ?? LIST_COLOR_SWATCHES[0]!;
+        return {
+          id: `list-${l.id}`,
+          label: l.name,
+          bg: swatch.pillBg,
+          fg: swatch.pillFg,
+          items: tasks.filter((t) => t.projectId === l.id),
+        };
+      })
+      .filter((g) => g.items.length > 0);
     const unassigned = tasks.filter(
-      (t) => !t.projectId || !SEEDED_V2_LISTS.some((l) => l.id === t.projectId),
+      (t) => !t.projectId || !availableLists.some((l) => l.id === t.projectId),
     );
     if (unassigned.length > 0) {
       listGroups.push({
@@ -169,7 +177,7 @@ export function TaskListWorkspace({
       });
     }
     return listGroups;
-  }, [isAllTasksView, groupBy, tasks]);
+  }, [isAllTasksView, groupBy, tasks, availableLists]);
 
   const selectedTask = useMemo(
     () =>

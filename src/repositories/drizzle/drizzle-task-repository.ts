@@ -391,20 +391,22 @@ export class DrizzleTaskRepository implements TaskRepository {
     }
     const nowIso = options.nowIso ?? new Date().toISOString();
     const todayRange = getTimezoneDayRange(nowIso, timezone);
-    const todayEndDate = new Date(todayRange.endExclusiveUtcIso);
+    const upcomingRange = getUpcomingRange(nowIso, timezone, 7);
+    const todayOverlap = buildRangeOverlapClause(todayRange);
+    const upcomingOverlap = buildRangeOverlapClause(upcomingRange);
 
-    return this.scope.withOwner(ownerId, async (db) => {
+    return this.scope.withOwner(ownerId, async (db, validOwnerId) => {
       const [totals] = await db
         .select({
-          today: sql<number>`count(*) FILTER (WHERE ${tasks.deletedAt} IS NULL AND ${tasks.status} <> 'COMPLETED' AND coalesce(${tasks.scheduledStartAt}, ${tasks.dueAt}) IS NOT NULL AND coalesce(${tasks.scheduledStartAt}, ${tasks.dueAt}) < ${todayEndDate})::integer`,
-          upcoming: sql<number>`count(*) FILTER (WHERE ${tasks.deletedAt} IS NULL AND ${tasks.status} <> 'COMPLETED' AND coalesce(${tasks.scheduledStartAt}, ${tasks.dueAt}) IS NOT NULL)::integer`,
-          inbox: sql<number>`count(*) FILTER (WHERE ${tasks.deletedAt} IS NULL AND ${tasks.status} <> 'COMPLETED' AND coalesce(${tasks.scheduledStartAt}, ${tasks.dueAt}) IS NULL)::integer`,
+          today: sql<number>`count(*) FILTER (WHERE ${tasks.deletedAt} IS NULL AND ${tasks.status} <> 'COMPLETED' AND (${todayOverlap}))::integer`,
+          upcoming: sql<number>`count(*) FILTER (WHERE ${tasks.deletedAt} IS NULL AND ${tasks.status} <> 'COMPLETED' AND (${upcomingOverlap}))::integer`,
+          inbox: sql<number>`count(*) FILTER (WHERE ${tasks.deletedAt} IS NULL AND ${tasks.status} <> 'COMPLETED' AND ${tasks.dueAt} IS NULL AND ${tasks.scheduledStartAt} IS NULL)::integer`,
           tasks: sql<number>`count(*) FILTER (WHERE ${tasks.deletedAt} IS NULL)::integer`,
           completed: sql<number>`count(*) FILTER (WHERE ${tasks.deletedAt} IS NULL AND ${tasks.status} = 'COMPLETED')::integer`,
           trash: sql<number>`count(*) FILTER (WHERE ${tasks.deletedAt} IS NOT NULL)::integer`,
         })
         .from(tasks)
-        .where(eq(tasks.ownerId, ownerId));
+        .where(eq(tasks.ownerId, validOwnerId));
 
       const listRows = await db
         .select({
@@ -414,7 +416,7 @@ export class DrizzleTaskRepository implements TaskRepository {
         .from(tasks)
         .where(
           and(
-            eq(tasks.ownerId, ownerId),
+            eq(tasks.ownerId, validOwnerId),
             isNull(tasks.deletedAt),
             ne(tasks.status, "COMPLETED"),
             isNotNull(tasks.projectId),

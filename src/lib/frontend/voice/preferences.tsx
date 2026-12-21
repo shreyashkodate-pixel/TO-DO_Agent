@@ -17,6 +17,8 @@ import {
 } from "./types";
 
 const VOICE_PREFS_STORAGE_KEY = "karya.voicePreferences.v1";
+const VALID_INPUT_LANGUAGES = new Set(["auto", "en", "hi", "mr", "hinglish", "minglish"]);
+const VALID_OUTPUT_LANGUAGES = new Set(["match-input", "en", "hi", "mr", "hinglish", "minglish"]);
 const listeners = new Set<() => void>();
 
 let cachedRaw: string | null = null;
@@ -56,8 +58,15 @@ function getVoicePrefsSnapshot(): VoicePreferences {
     const parsed = JSON.parse(raw) as Partial<VoicePreferences>;
     cachedRaw = raw;
     cachedParsed = {
-      inputLanguage: parsed.inputLanguage ?? DEFAULT_VOICE_PREFERENCES.inputLanguage,
-      outputLanguageMode: parsed.outputLanguageMode ?? DEFAULT_VOICE_PREFERENCES.outputLanguageMode,
+      inputLanguage:
+        typeof parsed.inputLanguage === "string" && VALID_INPUT_LANGUAGES.has(parsed.inputLanguage)
+          ? (parsed.inputLanguage as VoicePreferences["inputLanguage"])
+          : DEFAULT_VOICE_PREFERENCES.inputLanguage,
+      outputLanguageMode:
+        typeof parsed.outputLanguageMode === "string" &&
+        VALID_OUTPUT_LANGUAGES.has(parsed.outputLanguageMode)
+          ? (parsed.outputLanguageMode as VoicePreferences["outputLanguageMode"])
+          : DEFAULT_VOICE_PREFERENCES.outputLanguageMode,
       autoSend: parsed.autoSend === true ? true : false,
       autoSpeakResponses: parsed.autoSpeakResponses === true ? true : false,
       speechRate:

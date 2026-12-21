@@ -244,9 +244,9 @@ export class InMemoryTaskRepository implements TaskRepository {
     } catch (err) {
       throw new ValidationError(err instanceof Error ? err.message : "Invalid timezone.");
     }
-    const nowIso = options.nowIso ?? new Date().toISOString();
+    const nowIso = options.nowIso ?? this.store.nowIso();
     const todayRange = getTimezoneDayRange(nowIso, timezone);
-    const endMs = Date.parse(todayRange.endExclusiveUtcIso);
+    const upcomingRange = getUpcomingRange(nowIso, timezone, 7);
 
     return this.store.executeScoped((ctx) => {
       const ownerTasks = ctx.listRecords<Task>("tasks", (t) => t.ownerId === ownerId);
@@ -268,15 +268,17 @@ export class InMemoryTaskRepository implements TaskRepository {
           completed += 1;
           continue;
         }
-        const targetIso = t.scheduledStartAt ?? t.dueAt;
-        if (!targetIso) {
+        if (t.dueAt === null && t.scheduledStartAt === null) {
           inbox += 1;
-        } else {
+        }
+        if (isIsoInRange(t.dueAt, todayRange) || isIsoInRange(t.scheduledStartAt, todayRange)) {
+          today += 1;
+        }
+        if (
+          isIsoInRange(t.dueAt, upcomingRange) ||
+          isIsoInRange(t.scheduledStartAt, upcomingRange)
+        ) {
           upcoming += 1;
-          const ms = Date.parse(targetIso);
-          if (!Number.isNaN(ms) && ms < endMs) {
-            today += 1;
-          }
         }
         if (t.projectId !== null) {
           byList[t.projectId] = (byList[t.projectId] ?? 0) + 1;

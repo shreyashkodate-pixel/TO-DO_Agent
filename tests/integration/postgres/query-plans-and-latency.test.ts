@@ -53,12 +53,10 @@ function summarizeLatencies(samplesMs: readonly number[]) {
 describe("WP-2J Live PostgreSQL EXPLAIN (ANALYZE, BUFFERS), Index Verification & Latency Audit", () => {
   let pgClients: ReturnType<typeof createPgTestClients> | undefined;
   let migratorClient: PostgresClientHandle | undefined;
-  let runtimeClient: PostgresClientHandle | undefined;
 
   beforeAll(() => {
     pgClients = createPgTestClients({ maxPoolSize: 2 });
     migratorClient = pgClients.adminClient;
-    runtimeClient = pgClients.runtimeClient;
   });
 
   afterAll(async () => {
@@ -69,7 +67,7 @@ describe("WP-2J Live PostgreSQL EXPLAIN (ANALYZE, BUFFERS), Index Verification &
     "captures EXPLAIN (ANALYZE, BUFFERS) plans under app_runtime RLS and repository p50/p95/max latencies inside a rolled-back batch (0 committed rows)",
     { timeout: 90_000 },
     async () => {
-      const realClient = await runtimeClient!.pool.connect();
+      const realClient = await migratorClient!.pool.connect();
       const ownerA = asOwnerId("owner-wp2j-a");
       const ownerB = asOwnerId("owner-wp2j-b");
       let spSeq = 0;

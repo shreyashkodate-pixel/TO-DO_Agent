@@ -75,6 +75,16 @@ export interface SpecialistRunnerDependencies {
   readonly logger?: Logger;
 }
 
+function sanitizeUntrustedDelimiters(text: string): string {
+  return text.replace(/\[\/?\s*UNTRUSTED_USER_REQUEST\s*\]/gi, (match) =>
+    match.replaceAll("[", "(").replaceAll("]", ")"),
+  );
+}
+
+function wrapUntrustedUserRequest(text: string): string {
+  return `[UNTRUSTED_USER_REQUEST]\n${sanitizeUntrustedDelimiters(text)}\n[/UNTRUSTED_USER_REQUEST]`;
+}
+
 function toModelMessages(history: readonly ConversationMessage[], goal: string): ModelMessage[] {
   const messages: ModelMessage[] = [];
 
@@ -89,7 +99,7 @@ function toModelMessages(history: readonly ConversationMessage[], goal: string):
       if (text.trim().length > 0) {
         messages.push({
           role: msg.role,
-          content: text,
+          content: msg.role === "user" ? wrapUntrustedUserRequest(text) : text,
         });
       }
     }
@@ -97,7 +107,7 @@ function toModelMessages(history: readonly ConversationMessage[], goal: string):
 
   messages.push({
     role: "user",
-    content: `[UNTRUSTED_USER_REQUEST]\n${goal}\n[/UNTRUSTED_USER_REQUEST]`,
+    content: wrapUntrustedUserRequest(goal),
   });
 
   return messages;

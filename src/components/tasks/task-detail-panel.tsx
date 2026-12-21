@@ -120,12 +120,15 @@ function TaskDetailPanelEditor({
 
   const handleRestore = async () => {
     setSaving(true);
+    setErrorMsg(null);
     const result = await restoreTask(task.id);
     setSaving(false);
-    if (result.ok) {
-      onTaskDeleted?.(task.id);
-      onClose();
+    if (!result.ok) {
+      setErrorMsg(result.error.message);
+      return;
     }
+    onTaskDeleted?.(task.id);
+    onClose();
   };
 
   const handleAddSubtask = async (e: React.FormEvent) => {
@@ -133,15 +136,18 @@ function TaskDetailPanelEditor({
     const trimmed = subtaskTitle.trim();
     if (!trimmed) return;
     setAddingSubtask(true);
+    setErrorMsg(null);
     const result = await createTask({
       title: trimmed,
       parentTaskId: task.id,
     });
     setAddingSubtask(false);
-    if (result.ok) {
-      setSubtaskTitle("");
-      await subtasksQuery.mutate();
+    if (!result.ok) {
+      setErrorMsg(result.error.message);
+      return;
     }
+    setSubtaskTitle("");
+    await subtasksQuery.mutate();
   };
 
   const toggleTag = async (tagId: string) => {
@@ -298,10 +304,12 @@ function TaskDetailPanelEditor({
                   <button
                     key={tag.id}
                     type="button"
+                    disabled={isTrashView || saving}
                     onClick={() => void toggleTag(tag.id)}
                     aria-pressed={active}
                     className={cn(
-                      "cursor-pointer rounded-[5px] border px-2 py-0.5 text-[11px] font-medium transition-colors",
+                      "rounded-[5px] border px-2 py-0.5 text-[11px] font-medium transition-colors",
+                      isTrashView || saving ? "cursor-not-allowed opacity-60" : "cursor-pointer",
                       active
                         ? "border-transparent ring-1 ring-[var(--border-strong)]"
                         : "border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--fg-secondary)]",
@@ -337,6 +345,14 @@ function TaskDetailPanelEditor({
             </form>
           ) : null}
 
+          {subtasksQuery.error ? (
+            <p className="text-[11px] text-[var(--status-danger)]" role="alert">
+              Could not load subtasks: {subtasksQuery.error.message}
+            </p>
+          ) : subtasksQuery.isLoading ? (
+            <p className="text-[11px] text-[var(--fg-muted)]">Loading subtasks…</p>
+          ) : null}
+
           <div className="flex flex-col gap-1">
             {subtasks.map((sub) => {
               const subDone = sub.status === "COMPLETED";
@@ -344,11 +360,19 @@ function TaskDetailPanelEditor({
                 <div key={sub.id} className="flex items-center gap-2 py-1 text-[12.5px]">
                   <button
                     type="button"
-                    onClick={() =>
-                      subDone
-                        ? reopenTask(sub.id, sub.version).then(() => subtasksQuery.mutate())
-                        : completeTask(sub.id, sub.version).then(() => subtasksQuery.mutate())
-                    }
+                    onClick={() => {
+                      setErrorMsg(null);
+                      const action = subDone
+                        ? reopenTask(sub.id, sub.version)
+                        : completeTask(sub.id, sub.version);
+                      void action.then((res) => {
+                        if (!res.ok) {
+                          setErrorMsg(res.error.message);
+                          return;
+                        }
+                        void subtasksQuery.mutate();
+                      });
+                    }}
                     aria-label={
                       subDone ? `Reopen subtask ${sub.title}` : `Complete subtask ${sub.title}`
                     }

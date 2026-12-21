@@ -134,12 +134,10 @@ async function parseSseChunks(response: Response): Promise<ParsedSseChunk[]> {
 
 describe("WP-2I Live PostgreSQL Phase 1 API, Agent Streaming, Trace & Readiness Regression", () => {
   let pgClients: ReturnType<typeof createPgTestClients> | undefined;
-  let migratorClient: PostgresClientHandle | undefined;
   let runtimeClient: PostgresClientHandle | undefined;
 
   beforeAll(() => {
     pgClients = createPgTestClients({ maxPoolSize: 2 });
-    migratorClient = pgClients.adminClient;
     runtimeClient = pgClients.runtimeClient;
   });
 

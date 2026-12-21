@@ -14,9 +14,10 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { TaskDetailPanel } from "@/components/tasks/task-detail-panel";
 import { cn } from "@/lib/frontend/cn";
+import { useLists } from "@/lib/frontend/hooks/use-organization";
 import { useTaskList, useTaskMutations } from "@/lib/frontend/hooks/use-tasks";
-import type { TaskDto } from "@/lib/frontend/types";
-import { SEEDED_V2_LISTS } from "@/lib/frontend/v2-presentation-state";
+import type { ListDto, TaskDto } from "@/lib/frontend/types";
+import { LIST_COLOR_SWATCHES } from "@/lib/frontend/v2-presentation-state";
 
 type CalendarMode = "day" | "week" | "month";
 
@@ -52,10 +53,23 @@ function getTaskEventDate(task: TaskDto): Date | null {
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 }
 
-function getTaskPastelStyle(projectId: string | null): { bg: string; fg: string } {
-  const list = projectId ? SEEDED_V2_LISTS.find((l) => l.id === projectId) : undefined;
+function formatLocalDateInputValue(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function getTaskPastelStyle(
+  projectId: string | null,
+  lists: readonly ListDto[],
+): { bg: string; fg: string } {
+  const list = projectId ? lists.find((l) => l.id === projectId) : undefined;
   if (list) {
-    return { bg: list.pillBg, fg: list.pillFg };
+    const swatch = LIST_COLOR_SWATCHES.find((s) => s.id === list.color);
+    if (swatch) {
+      return { bg: swatch.pillBg, fg: swatch.pillFg };
+    }
   }
   return { bg: "var(--pastel-cyan-bg)", fg: "var(--pastel-cyan-fg)" };
 }
@@ -67,11 +81,14 @@ export function CalendarWorkspace() {
   const [addEventOpen, setAddEventOpen] = useState(false);
 
   const [eventTitle, setEventTitle] = useState("");
-  const [eventDate, setEventDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [eventDate, setEventDate] = useState(() => formatLocalDateInputValue(new Date()));
   const [eventTime, setEventTime] = useState("09:00");
-  const [eventListId, setEventListId] = useState("work");
+  const [eventListId, setEventListId] = useState("");
+  const [createError, setCreateError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
 
+  const listsQuery = useLists();
+  const availableLists = useMemo(() => listsQuery.data ?? [], [listsQuery.data]);
   const { data, error, isLoading } = useTaskList({ view: "all", limit: 100 });
   const { createTask } = useTaskMutations();
 
@@ -134,9 +151,15 @@ export function CalendarWorkspace() {
     const trimmed = eventTitle.trim();
     if (!trimmed) return;
     setCreating(true);
+    setCreateError(null);
     const startDate = new Date(`${eventDate}T${eventTime}:00`);
+    if (Number.isNaN(startDate.getTime())) {
+      setCreating(false);
+      setCreateError("Please enter a valid event date and time.");
+      return;
+    }
     const endDate = new Date(startDate.getTime() + 60 * 60 * 1000);
-    await createTask({
+    const result = await createTask({
       title: trimmed,
       projectId: eventListId || undefined,
       dueAt: startDate.toISOString(),
@@ -144,7 +167,12 @@ export function CalendarWorkspace() {
       scheduledEndAt: endDate.toISOString(),
     });
     setCreating(false);
+    if (!result.ok) {
+      setCreateError(result.error.message);
+      return;
+    }
     setEventTitle("");
+    setCreateError(null);
     setAddEventOpen(false);
   };
 
@@ -279,7 +307,7 @@ export function CalendarWorkspace() {
 
                     <div className="flex flex-col gap-1">
                       {dayTasks.slice(0, 3).map((task) => {
-                        const style = getTaskPastelStyle(task.projectId);
+                        const style = getTaskPastelStyle(task.projectId, availableLists);
                         return (
                           <button
                             key={task.id}
@@ -341,7 +369,7 @@ export function CalendarWorkspace() {
                         className="flex flex-col gap-1 border-l border-[var(--border-hairline)] p-1"
                       >
                         {slotTasks.map((task) => {
-                          const style = getTaskPastelStyle(task.projectId);
+                          const style = getTaskPastelStyle(task.projectId, availableLists);
                           return (
                             <button
                               key={task.id}
@@ -388,7 +416,7 @@ export function CalendarWorkspace() {
                   </div>
                   <div className="flex flex-col gap-1.5 border-l border-[var(--border-hairline)] p-2">
                     {slotTasks.map((task) => {
-                      const style = getTaskPastelStyle(task.projectId);
+                      const style = getTaskPastelStyle(task.projectId, availableLists);
                       return (
                         <button
                           key={task.id}
@@ -424,6 +452,11 @@ export function CalendarWorkspace() {
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleCreateEvent} className="flex flex-col gap-3">
+            {createError ? (
+              <Alert variant="destructive" title="Could not create event">
+                {createError}
+              </Alert>
+            ) : null}
             <input
               type="text"
               value={eventTitle}
@@ -455,7 +488,8 @@ export function CalendarWorkspace() {
               aria-label="Event list"
               className="h-9 rounded-[8px] border border-[var(--border-hairline)] px-2.5 text-[12px]"
             >
-              {SEEDED_V2_LISTS.map((l) => (
+              <option value="">No List</option>
+              {availableLists.map((l) => (
                 <option key={l.id} value={l.id}>
                   {l.name}
                 </option>

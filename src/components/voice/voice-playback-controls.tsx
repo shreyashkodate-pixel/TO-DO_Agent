@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Pause, Play, RotateCcw, Square, Volume2 } from "lucide-react";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -21,6 +21,11 @@ export function VoicePlaybackControls({ text }: VoicePlaybackControlsProps) {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const sentences = useMemo(() => splitIntoSentences(text), [text]);
+  useEffect(() => {
+    return () => {
+      synthesisAdapter.stop();
+    };
+  }, [synthesisAdapter]);
   const localeInfo = useMemo(
     () =>
       resolveOutputSpeechLocale({
