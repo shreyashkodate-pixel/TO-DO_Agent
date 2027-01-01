@@ -3,6 +3,12 @@ import { ConflictError, ValidationError } from "@/infrastructure/errors";
 import type { AgentPlanHop, IntentRoutingPlan } from "./types";
 
 const PRIORITY_RE = /\b(priorit\w*|urgent|urgency|important|rank\w*|triage)\b/i;
+const PRIORITY_MODIFICATION_RE =
+  /\b(change|set|update|modify|adjust|raise|lower|bump|mark)\s+(?:the\s+|my\s+)?priority\b|\bpriority\s+(?:of|for)\b|\bprioritize\b|\breprioritize\b/i;
+const TASK_CREATE_LATIN_RE =
+  /\b(create|add|make)\b|\bnew\s+(?:high|low|medium|urgent)?\s*(?:priority\s+)?(?:task|todo|to-do)\b|\b(?:bana\s*(?:do|de|dein|o)?|banao|banado|jod\s*(?:do|de|o)?|jodo|daal\s*do|tayyar\s*kar\w*|tayar\s*kar\w*|add\s*kar\w*)\b/i;
+const TASK_CREATE_DEVANAGARI_RE =
+  /(बनाएं|बनाओ|बना\s*दो|बना\s*दे|जोड़ें|जोड़ो|जोड़\s*दो|नया\s*काम|नया\s*टास्क|तयार\s*करा|तयार\s*कर|जोडा|नवीन\s*काम|नवीन\s*टास्क)/u;
 const PLANNING_RE = /\b(plan\w*|schedul\w*|today|weekly|day|week|overdue|upcoming|agenda)\b/i;
 const PRODUCTIVITY_RE =
   /\b(productivity|stats|report\w*|summary|progress|how many completed|metrics)\b/i;
@@ -79,6 +85,35 @@ export function defaultClassifyIntent(
   const wantsPriority = PRIORITY_RE.test(trimmed);
   const wantsPlanning = PLANNING_RE.test(trimmed);
   const wantsTask = TASK_VERB_RE.test(trimmed);
+  const isExplicitTaskCreate =
+    (TASK_CREATE_LATIN_RE.test(trimmed) || TASK_CREATE_DEVANAGARI_RE.test(trimmed)) &&
+    !PRIORITY_MODIFICATION_RE.test(trimmed);
+
+  // Explicit task creation must take precedence over priority keywords (OD-028-BUG-01)
+  if (isExplicitTaskCreate && wantsPlanning) {
+    hops.push({
+      agentId: "task-agent",
+      goal: trimmed,
+      reason: "Step 1: create task with requested attributes including priority.",
+    });
+    if (limits.maxHopsPerRequest >= 2) {
+      hops.push({
+        agentId: "planning-agent",
+        goal: trimmed,
+        reason: "Step 2: incorporate newly created task into proposed plan.",
+      });
+    }
+    return { intent: "task_and_plan", hops };
+  }
+
+  if (isExplicitTaskCreate) {
+    hops.push({
+      agentId: "task-agent",
+      goal: trimmed,
+      reason: "Explicit task creation request routed to task-agent.",
+    });
+    return { intent: "task_management", hops };
+  }
 
   // Explicit coordinated multi-agent flows: mutate/handle task or reprioritize, then plan
   if (wantsPriority && wantsPlanning) {

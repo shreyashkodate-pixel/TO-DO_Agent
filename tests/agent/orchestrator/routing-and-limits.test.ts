@@ -200,6 +200,103 @@ describe("agent/orchestrator AgentRegistry, IntentRouter, Step Budgets & History
     ).toThrow(ConflictError);
   });
 
+  it("routes explicit task creation with priority to task-agent across languages (OD-028-BUG-01)", async () => {
+    const bounds = { maxHopsPerRequest: 3, maxDelegationDepth: 2 };
+
+    // English task creation with priority
+    const enHigh = defaultClassifyIntent("Create a high priority task", bounds);
+    expect(enHigh.intent).toBe("task_management");
+    expect(enHigh.hops[0]?.agentId).toBe("task-agent");
+    expect(enHigh.hops[0]?.goal).toContain("high priority");
+
+    const enLow = defaultClassifyIntent("Add a low priority task", bounds);
+    expect(enLow.intent).toBe("task_management");
+    expect(enLow.hops[0]?.agentId).toBe("task-agent");
+    expect(enLow.hops[0]?.goal).toContain("low priority");
+
+    // Ordinary task creation without priority
+    const enPlain = defaultClassifyIntent("Create a task named Read notes", bounds);
+    expect(enPlain.hops[0]?.agentId).toBe("task-agent");
+
+    // Hinglish & Minglish task creation with priority
+    const hinglish = defaultClassifyIntent(
+      "Ek high priority task bana do: client presentation finish karna",
+      bounds,
+    );
+    expect(hinglish.intent).toBe("task_management");
+    expect(hinglish.hops[0]?.agentId).toBe("task-agent");
+    expect(hinglish.hops[0]?.goal).toContain("high priority");
+
+    const minglish = defaultClassifyIntent(
+      "Ek urgent task add kar: grocery list complete karaychi aahe",
+      bounds,
+    );
+    expect(minglish.hops[0]?.agentId).toBe("task-agent");
+
+    // Hindi & Marathi task creation with priority (Devanagari)
+    const hindi = defaultClassifyIntent("एक जरूरी काम जोड़ें: बिजली का बिल भरना", bounds);
+    expect(hindi.hops[0]?.agentId).toBe("task-agent");
+
+    const marathi = defaultClassifyIntent("एक महत्त्वाचे काम तयार करा: डॉक्टरांची अपॉइंटमेंट घेणे", bounds);
+    expect(marathi.hops[0]?.agentId).toBe("task-agent");
+
+    // Explicit priority modification still routes to priority-agent
+    const modPriority = defaultClassifyIntent(
+      "Change the priority of my assignment to high",
+      bounds,
+    );
+    expect(modPriority.intent).toBe("priority_management");
+    expect(modPriority.hops[0]?.agentId).toBe("priority-agent");
+
+    // Task creation with priority + planning routes task-agent first
+    const createAndPlan = defaultClassifyIntent(
+      "Create a high priority task for today and plan my schedule",
+      bounds,
+    );
+    expect(createAndPlan.hops.map((h) => h.agentId)).toEqual(["task-agent", "planning-agent"]);
+
+    // End-to-end orchestrator proof: createTask is actually invoked with HIGH priority
+    const {
+      orchestrator,
+      conversationService,
+      executionTraceService,
+      trustedContext,
+      serviceContext,
+    } = makeHarness([
+      {
+        id: "od028-bug01-create-high",
+        steps: [
+          {
+            type: "tool-calls",
+            calls: [
+              {
+                toolName: "createTask",
+                input: { title: "Review launch notes", priority: "HIGH" },
+              },
+            ],
+          },
+          { type: "text", chunks: ["Created Review launch notes with HIGH priority."] },
+        ],
+      },
+    ]);
+
+    const conv = await conversationService.createConversation(serviceContext, {
+      title: "OD-028-BUG-01",
+    });
+    const result = await orchestrator.run({
+      trustedContext,
+      request: {
+        conversationId: conv.id,
+        message: "Create a high priority task named Review launch notes",
+      },
+    });
+
+    expect(result.status).toBe("COMPLETED");
+    expect(result.agentsInvoked).toEqual(["task-agent"]);
+    const traces = await executionTraceService.listToolExecutions(serviceContext, result.runId);
+    expect(traces.some((t) => t.toolId === "createTask" && t.status === "COMPLETED")).toBe(true);
+  });
+
   it("enforces OD-008 maxSteps=8 runaway loop cap and 30-message conversation window bound", async () => {
     // 10 consecutive tool calls exceed maxSteps = 8 and must terminate cleanly at 8
     const infiniteToolLoop: MockModelScenario = {

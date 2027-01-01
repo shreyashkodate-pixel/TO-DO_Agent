@@ -6,7 +6,7 @@ import { createModelFactory } from "@/agent/models/model-factory";
 import { normalizeModelError, type ProviderModelAdapter } from "@/agent/models/types";
 
 describe("agent/models ModelFactory & DeterministicMockLanguageModel", () => {
-  it("fails closed when unapproved providers or live mode are requested while OD-010 is OPEN", () => {
+  it("fails closed when unapproved providers or live mode are disabled", () => {
     const factory = createModelFactory();
     expect(factory.mode).toBe("mock");
     expect(factory.getConfig().modelId).toBe("mock-deterministic-v1");

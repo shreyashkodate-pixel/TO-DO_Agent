@@ -38,7 +38,7 @@ const DEFAULT_MODEL_CONFIG: ModelSelectionConfig = {
 };
 
 /**
- * Provider-agnostic ModelFactory enforcing fail-closed OD-010 boundaries while OD-009 mock mode is active.
+ * Provider-agnostic ModelFactory enforcing fail-closed provider boundaries when mock mode or allowLiveProviders=false is active.
  */
 export class DefaultModelFactory implements ModelFactory {
   private readonly config: ModelSelectionConfig;
@@ -78,7 +78,7 @@ export class DefaultModelFactory implements ModelFactory {
     if (this.config.mode === "mock") {
       if (requestedProvider !== undefined && requestedProvider !== "nudge-mock") {
         throw new ModelUnavailableError(
-          `Provider "${requestedProvider}" is disabled because AI_MODE is mock while OD-010 remains OPEN.`,
+          `Provider "${requestedProvider}" is disabled because AI_MODE is mock.`,
         );
       }
 
@@ -93,7 +93,7 @@ export class DefaultModelFactory implements ModelFactory {
 
     if (this.config.allowLiveProviders !== true) {
       throw new ModelUnavailableError(
-        "Live LLM provider integration is not approved while OD-010 remains OPEN.",
+        "Live LLM provider integration is disabled because allowLiveProviders is false.",
       );
     }
 
