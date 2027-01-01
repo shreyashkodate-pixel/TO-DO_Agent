@@ -1,8 +1,10 @@
 import type { AppEnv } from "@/infrastructure/env";
 import type { Logger } from "@/infrastructure/logger";
 import type { AgentRunRepository } from "@/repositories/agent-run-repository";
+import type { AuthRepository } from "@/repositories/auth-repository";
 import type { ConversationRepository } from "@/repositories/conversation-repository";
 import { InMemoryAgentRunRepository } from "@/repositories/in-memory/in-memory-agent-run-repository";
+import { InMemoryAuthRepository } from "@/repositories/in-memory/in-memory-auth-repository";
 import { InMemoryConversationRepository } from "@/repositories/in-memory/in-memory-conversation-repository";
 import {
   InMemoryListRepository,
@@ -20,6 +22,7 @@ import type {
 import type { PendingActionRepository } from "@/repositories/pending-action-repository";
 import type { TaskRepository } from "@/repositories/task-repository";
 import type { UnitOfWork } from "@/repositories/unit-of-work";
+import { AuthService, createAuthService } from "./auth-service";
 import { ConfirmationService, createConfirmationService } from "./confirmation-service";
 import { ConversationService, createConversationService } from "./conversation-service";
 import { createExecutionTraceService, ExecutionTraceService } from "./execution-trace-service";
@@ -38,7 +41,7 @@ export interface InMemoryServicesRuntimeOptions {
   readonly env: Pick<
     AppEnv,
     "agentMaxSteps" | "conversationMaxMessages" | "confirmationExpiryMinutes"
-  >;
+  > & { readonly authSessionTtlDays?: number };
   readonly clock?: ServiceClock;
   readonly logger?: Logger;
 }
@@ -50,6 +53,7 @@ export interface InMemoryServicesRuntime {
   readonly conversationRepository: ConversationRepository;
   readonly pendingActionRepository: PendingActionRepository;
   readonly agentRunRepository: AgentRunRepository;
+  readonly authRepository: AuthRepository;
   readonly listRepository: ListRepository;
   readonly tagRepository: TagRepository;
   readonly stickyNoteRepository: StickyNoteRepository;
@@ -57,6 +61,7 @@ export interface InMemoryServicesRuntime {
   readonly conversationService: ConversationService;
   readonly confirmationService: ConfirmationService;
   readonly executionTraceService: ExecutionTraceService;
+  readonly authService: AuthService;
   readonly listService: ListService;
   readonly tagService: TagService;
   readonly stickyNoteService: StickyNoteService;
@@ -82,6 +87,7 @@ export function createInMemoryServicesRuntime(
   const conversationRepository = new InMemoryConversationRepository(store);
   const pendingActionRepository = new InMemoryPendingActionRepository(store);
   const agentRunRepository = new InMemoryAgentRunRepository(store);
+  const authRepository = new InMemoryAuthRepository();
   const listRepository = new InMemoryListRepository(store);
   const tagRepository = new InMemoryTagRepository(store);
   const stickyNoteRepository = new InMemoryStickyNoteRepository(store);
@@ -119,6 +125,12 @@ export function createInMemoryServicesRuntime(
     logger: options.logger,
   });
 
+  const authService = createAuthService({
+    authRepository,
+    clock,
+    sessionTtlDays: options.env.authSessionTtlDays ?? 14,
+  });
+
   const listService = createListService(listRepository, unitOfWork, clock);
   const tagService = createTagService(tagRepository, unitOfWork, clock);
   const stickyNoteService = createStickyNoteService(stickyNoteRepository, unitOfWork, clock);
@@ -130,6 +142,7 @@ export function createInMemoryServicesRuntime(
     conversationRepository,
     pendingActionRepository,
     agentRunRepository,
+    authRepository,
     listRepository,
     tagRepository,
     stickyNoteRepository,
@@ -137,6 +150,7 @@ export function createInMemoryServicesRuntime(
     conversationService,
     confirmationService,
     executionTraceService,
+    authService,
     listService,
     tagService,
     stickyNoteService,

@@ -119,6 +119,9 @@ describeIsolated(
         identityMode: "synthetic" as const,
         enableSyntheticIdentity: true,
         syntheticIdentityEnabled: true,
+        authCookieName: "karya_session",
+        authSessionTtlDays: 14,
+        rateLimitStore: "memory" as const,
         logLevel: "error" as const,
       };
 

@@ -1,5 +1,6 @@
 import { asOwnerId, isValidOwnerIdFormat } from "@/domain/ids";
 import type { ActorIdentity, IdentityResolutionInput, IdentityResolver } from "@/domain/identity";
+import { readCookieFromHeader } from "./auth-crypto";
 import type { AppEnv } from "./env";
 import { UnauthorizedError } from "./errors";
 
@@ -116,6 +117,43 @@ export class FailClosedIdentityResolver implements IdentityResolver {
     throw new UnauthorizedError(
       "Authentication is required; no trusted server-side identity was provided.",
     );
+  }
+}
+
+/**
+ * Session-backed IdentityResolver for Phase 5 production authentication (OD-030).
+ * Reads only the configured HTTP-only cookie and resolves the owner server-side.
+ */
+export class SessionIdentityResolver implements IdentityResolver {
+  private readonly cookieName: string;
+  private readonly resolveSessionUserId: (rawToken: string | undefined) => Promise<string | null>;
+
+  constructor(options: {
+    readonly cookieName: string;
+    readonly resolveSessionUserId: (rawToken: string | undefined) => Promise<string | null>;
+  }) {
+    this.cookieName = options.cookieName;
+    this.resolveSessionUserId = options.resolveSessionUserId;
+  }
+
+  async resolve(input?: IdentityResolutionInput): Promise<ActorIdentity> {
+    const rawCookie = readSingleHeader(input?.headers, "cookie");
+    const token = readCookieFromHeader(rawCookie, this.cookieName);
+    if (!token) {
+      throw new UnauthorizedError("Authentication is required.");
+    }
+
+    const userId = await this.resolveSessionUserId(token);
+    if (userId === null) {
+      throw new UnauthorizedError("Session is invalid or expired.");
+    }
+
+    const validId = validateCandidateOwnerId(userId, "sessionUserId");
+    return {
+      ownerId: asOwnerId(validId),
+      source: "auth_session",
+      isSynthetic: false,
+    };
   }
 }
 

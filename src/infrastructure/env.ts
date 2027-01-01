@@ -21,6 +21,15 @@ export const STORAGE_MODES = ["memory", "postgres"] as const;
 export type StorageMode = (typeof STORAGE_MODES)[number];
 export const DEFAULT_STORAGE_MODE: StorageMode = "memory";
 
+export const IDENTITY_MODES = ["disabled", "synthetic", "session"] as const;
+export type IdentityMode = (typeof IDENTITY_MODES)[number];
+export const DEFAULT_AUTH_COOKIE_NAME = "karya_session";
+export const DEFAULT_AUTH_SESSION_TTL_DAYS = 14;
+
+export const RATE_LIMIT_STORES = ["memory", "postgres"] as const;
+export type RateLimitStoreMode = (typeof RATE_LIMIT_STORES)[number];
+export const DEFAULT_RATE_LIMIT_STORE: RateLimitStoreMode = "memory";
+
 export const DEFAULT_AGENT_MAX_STEPS = 8;
 export const DEFAULT_CONVERSATION_MAX_MESSAGES = 30;
 export const DEFAULT_CONFIRMATION_EXPIRY_MINUTES = 10;
@@ -56,9 +65,12 @@ export interface AppEnv {
   agentMaxSteps: number;
   conversationMaxMessages: number;
   confirmationExpiryMinutes: number;
-  identityMode: "disabled" | "synthetic";
+  identityMode: IdentityMode;
   enableSyntheticIdentity: boolean;
   syntheticIdentityEnabled: boolean;
+  authCookieName: string;
+  authSessionTtlDays: number;
+  rateLimitStore: RateLimitStoreMode;
   logLevel: LogLevel;
 }
 
@@ -250,7 +262,7 @@ function parseSyntheticIdentityConfig(
   rawEnv: Record<string, string | undefined>,
   effectiveEnv: KnownEnvironment,
 ): {
-  identityMode: "disabled" | "synthetic";
+  identityMode: IdentityMode;
   enableSyntheticIdentity: boolean;
   syntheticIdentityEnabled: boolean;
 } {
@@ -258,8 +270,8 @@ function parseSyntheticIdentityConfig(
   const rawEnable = rawEnv.ENABLE_SYNTHETIC_IDENTITY;
 
   const normalizedMode = rawMode === undefined ? "disabled" : rawMode.trim().toLowerCase();
-  if (normalizedMode !== "disabled" && normalizedMode !== "synthetic") {
-    throw new EnvValidationError("IDENTITY_MODE must be either 'disabled' or 'synthetic'.");
+  if (!(IDENTITY_MODES as readonly string[]).includes(normalizedMode)) {
+    throw new EnvValidationError("IDENTITY_MODE must be one of: disabled, synthetic, session.");
   }
 
   const normalizedEnable = rawEnable === undefined ? "false" : rawEnable.trim().toLowerCase();
@@ -268,6 +280,20 @@ function parseSyntheticIdentityConfig(
   }
 
   const enableSyntheticIdentity = normalizedEnable === "true";
+
+  if (normalizedMode === "session") {
+    if (enableSyntheticIdentity) {
+      throw new EnvValidationError(
+        "ENABLE_SYNTHETIC_IDENTITY must be 'false' when IDENTITY_MODE is 'session'.",
+      );
+    }
+    return {
+      identityMode: "session",
+      enableSyntheticIdentity: false,
+      syntheticIdentityEnabled: false,
+    };
+  }
+
   const wantsSynthetic = normalizedMode === "synthetic" || enableSyntheticIdentity;
 
   if (!wantsSynthetic) {
@@ -449,6 +475,20 @@ export function parseEnv(rawEnv: Record<string, string | undefined>): AppEnv {
     throw new EnvValidationError("LOG_LEVEL must be one of: debug, info, warn, error.");
   }
 
+  const authCookieName = rawEnv.AUTH_COOKIE_NAME?.trim() || DEFAULT_AUTH_COOKIE_NAME;
+  if (!/^[A-Za-z0-9._-]{1,64}$/.test(authCookieName)) {
+    throw new EnvValidationError("AUTH_COOKIE_NAME must match ^[A-Za-z0-9._-]{1,64}$.");
+  }
+
+  const rawRateLimitStore =
+    rawEnv.RATE_LIMIT_STORE === undefined
+      ? DEFAULT_RATE_LIMIT_STORE
+      : rawEnv.RATE_LIMIT_STORE.trim().toLowerCase();
+  if (!(RATE_LIMIT_STORES as readonly string[]).includes(rawRateLimitStore)) {
+    throw new EnvValidationError("RATE_LIMIT_STORE must be either 'memory' or 'postgres'.");
+  }
+  const rateLimitStore = rawRateLimitStore as RateLimitStoreMode;
+
   const limitsSchema = z.object({
     agentMaxSteps: positiveBoundedInt("AGENT_MAX_STEPS", DEFAULT_AGENT_MAX_STEPS, 50),
     conversationMaxMessages: positiveBoundedInt(
@@ -460,6 +500,11 @@ export function parseEnv(rawEnv: Record<string, string | undefined>): AppEnv {
       "CONFIRMATION_EXPIRY_MINUTES",
       DEFAULT_CONFIRMATION_EXPIRY_MINUTES,
       1440,
+    ),
+    authSessionTtlDays: positiveBoundedInt(
+      "AUTH_SESSION_TTL_DAYS",
+      DEFAULT_AUTH_SESSION_TTL_DAYS,
+      90,
     ),
     dbPoolMax: positiveBoundedInt("DB_POOL_MAX", DEFAULT_DB_POOL_MAX, 100),
     dbConnectTimeoutMs: positiveBoundedInt(
@@ -480,6 +525,7 @@ export function parseEnv(rawEnv: Record<string, string | undefined>): AppEnv {
     agentMaxSteps: rawEnv.AGENT_MAX_STEPS,
     conversationMaxMessages: rawEnv.CONVERSATION_MAX_MESSAGES,
     confirmationExpiryMinutes: rawEnv.CONFIRMATION_EXPIRY_MINUTES,
+    authSessionTtlDays: rawEnv.AUTH_SESSION_TTL_DAYS,
     dbPoolMax: rawEnv.DB_POOL_MAX,
     dbConnectTimeoutMs: rawEnv.DB_CONNECT_TIMEOUT_MS,
     dbStatementTimeoutMs: rawEnv.DB_STATEMENT_TIMEOUT_MS,
@@ -513,6 +559,9 @@ export function parseEnv(rawEnv: Record<string, string | undefined>): AppEnv {
     identityMode: syntheticConfig.identityMode,
     enableSyntheticIdentity: syntheticConfig.enableSyntheticIdentity,
     syntheticIdentityEnabled: syntheticConfig.syntheticIdentityEnabled,
+    authCookieName,
+    authSessionTtlDays: parsedLimits.data.authSessionTtlDays,
+    rateLimitStore,
     logLevel: rawLogLevel as LogLevel,
   };
 }

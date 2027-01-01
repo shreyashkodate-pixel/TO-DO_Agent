@@ -169,6 +169,9 @@ describe("WP-2E Live PostgreSQL Repository Contract Parity & Runtime Integration
           identityMode: "disabled",
           enableSyntheticIdentity: false,
           syntheticIdentityEnabled: false,
+          authCookieName: "karya_session",
+          authSessionTtlDays: 14,
+          rateLimitStore: "memory",
           logLevel: "error",
         },
         postgresClient: {

@@ -5,7 +5,10 @@ import {
 } from "@/agent/orchestrator/default-orchestrator";
 import type { IdentityResolver } from "@/domain/identity";
 import { getEnv, type AppEnv } from "@/infrastructure/env";
-import { FailClosedIdentityResolver } from "@/infrastructure/identity-resolver";
+import {
+  FailClosedIdentityResolver,
+  SessionIdentityResolver,
+} from "@/infrastructure/identity-resolver";
 import { createLogger, type Logger } from "@/infrastructure/logger";
 import { getSharedRateLimiter, type RateLimiter } from "@/infrastructure/rate-limiter";
 import type { ServiceClock } from "@/services/service-context";
@@ -70,10 +73,19 @@ export function createApiRuntime(options: CreateApiRuntimeOptions = {}): ApiRunt
 
   const identityResolver =
     options.identityResolver ??
-    new FailClosedIdentityResolver({
-      env,
-      allowDevHeaderOverride: env.syntheticIdentityEnabled && env.effectiveEnv === "development",
-    });
+    (env.identityMode === "session"
+      ? new SessionIdentityResolver({
+          cookieName: env.authCookieName,
+          resolveSessionUserId: async (token) => {
+            const user = await services.authService.resolveUserBySessionToken(token);
+            return user?.id ?? null;
+          },
+        })
+      : new FailClosedIdentityResolver({
+          env,
+          allowDevHeaderOverride:
+            env.syntheticIdentityEnabled && env.effectiveEnv === "development",
+        }));
 
   const rateLimiter = options.rateLimiter ?? getSharedRateLimiter();
 

@@ -2,6 +2,7 @@ import { resolveRuntimeDatabaseConfig, type AppEnv, type StorageMode } from "@/i
 import { ModelUnavailableError } from "@/infrastructure/errors";
 import type { Logger } from "@/infrastructure/logger";
 import type { AgentRunRepository } from "@/repositories/agent-run-repository";
+import type { AuthRepository } from "@/repositories/auth-repository";
 import type { ConversationRepository } from "@/repositories/conversation-repository";
 import {
   createDrizzleRepositories,
@@ -10,6 +11,7 @@ import {
   type DrizzleUnitOfWorkHooks,
   type PostgresClientHandle,
 } from "@/repositories/drizzle";
+import { DrizzleAuthRepository } from "@/repositories/drizzle/drizzle-auth-repository";
 import type {
   ListRepository,
   StickyNoteRepository,
@@ -18,6 +20,7 @@ import type {
 import type { PendingActionRepository } from "@/repositories/pending-action-repository";
 import type { TaskRepository } from "@/repositories/task-repository";
 import type { UnitOfWork } from "@/repositories/unit-of-work";
+import { AuthService, createAuthService } from "./auth-service";
 import { ConfirmationService, createConfirmationService } from "./confirmation-service";
 import { ConversationService, createConversationService } from "./conversation-service";
 import { createExecutionTraceService, ExecutionTraceService } from "./execution-trace-service";
@@ -46,6 +49,7 @@ export interface ServicesRuntime {
   readonly conversationRepository: ConversationRepository;
   readonly pendingActionRepository: PendingActionRepository;
   readonly agentRunRepository: AgentRunRepository;
+  readonly authRepository: AuthRepository;
   readonly listRepository: ListRepository;
   readonly tagRepository: TagRepository;
   readonly stickyNoteRepository: StickyNoteRepository;
@@ -53,6 +57,7 @@ export interface ServicesRuntime {
   readonly conversationService: ConversationService;
   readonly confirmationService: ConfirmationService;
   readonly executionTraceService: ExecutionTraceService;
+  readonly authService: AuthService;
   readonly listService: ListService;
   readonly tagService: TagService;
   readonly stickyNoteService: StickyNoteService;
@@ -92,6 +97,7 @@ export function createPostgresServicesRuntime(
     });
 
   const bundle = createDrizzleRepositories(pgClient, options.unitOfWorkHooks);
+  const authRepository = new DrizzleAuthRepository(pgClient);
 
   const taskService = createTaskService({
     taskRepository: bundle.taskRepository,
@@ -126,6 +132,12 @@ export function createPostgresServicesRuntime(
     logger: options.logger,
   });
 
+  const authService = createAuthService({
+    authRepository,
+    clock,
+    sessionTtlDays: env.authSessionTtlDays,
+  });
+
   const listService = createListService(bundle.listRepository, bundle.unitOfWork, clock);
   const tagService = createTagService(bundle.tagRepository, bundle.unitOfWork, clock);
   const stickyNoteService = createStickyNoteService(
@@ -141,6 +153,7 @@ export function createPostgresServicesRuntime(
     conversationRepository: bundle.conversationRepository,
     pendingActionRepository: bundle.pendingActionRepository,
     agentRunRepository: bundle.agentRunRepository,
+    authRepository,
     listRepository: bundle.listRepository,
     tagRepository: bundle.tagRepository,
     stickyNoteRepository: bundle.stickyNoteRepository,
@@ -148,6 +161,7 @@ export function createPostgresServicesRuntime(
     conversationService,
     confirmationService,
     executionTraceService,
+    authService,
     listService,
     tagService,
     stickyNoteService,
